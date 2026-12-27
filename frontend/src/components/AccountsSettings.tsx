@@ -7,7 +7,8 @@ import { hub } from '../lib/phone';
 // browser; GitHub connect uses the OAuth device flow (a code to approve on
 // github.com, no client secret); WhatsApp connect shows a QR code to scan
 // with the phone; Telegram connect takes a BotFather bot token in a
-// password field, validated server-side and never shown again; other
+// password field, validated server-side and never shown again; Slack,
+// Discord and Notion do the same with an app/bot/integration token; other
 // services record the choice until their sign-in is wired. New connections
 // default to "ask" (read freely, write only after approval).
 
@@ -69,6 +70,8 @@ export function AccountsSettings() {
   const [waPending, setWaPending] = useState<WhatsAppPending | null>(null);
   const [tgPermission, setTgPermission] = useState<Exclude<Permission, 'off'>>('ask');
   const [tgToken, setTgToken] = useState('');
+  const [tokenPerms, setTokenPerms] = useState<Record<string, Exclude<Permission, 'off'>>>({});
+  const [tokens, setTokens] = useState<Record<string, string>>({});
 
   const connectGitHub = useCallback(async () => {
     try {
@@ -169,6 +172,32 @@ export function AccountsSettings() {
     }
   }, [tgToken, tgPermission]);
 
+  const connectToken = useCallback(
+    async (serviceId: string, label: string) => {
+      const token = (tokens[serviceId] ?? '').trim();
+      if (!token) {
+        setError(`Paste the ${label} token first. (الصق التوكن أول.)`);
+        return;
+      }
+      setTokens((m) => ({ ...m, [serviceId]: '' })); // never keep or show it after submit
+      try {
+        setError('');
+        setBusy(serviceId);
+        setServices(
+          await call(`/v1/ultron/accounts/${serviceId}/connect`, {
+            token,
+            permission: tokenPerms[serviceId] ?? 'ask',
+          }),
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : `${label} linking did not complete.`);
+      } finally {
+        setBusy('');
+      }
+    },
+    [tokens, tokenPerms],
+  );
+
   const run = useCallback(async (path: string, body?: unknown, busyId = '') => {
     try {
       setError('');
@@ -192,7 +221,8 @@ export function AccountsSettings() {
         Connect only the accounts you choose, at the permission you choose. New connections start
         at Ask first (اسألني أول): read freely, write only after your approval. Google and GitHub
         open their real sign-in in your browser, WhatsApp shows a QR code to scan with your
-        phone, and Telegram takes a BotFather bot token.
+        phone, Telegram takes a BotFather bot token, and Slack, Discord and Notion take an
+        app token pasted here and checked with the service.
       </p>
       {error && <p className="jv-hint">{error}</p>}
       {services === null && !error && <p className="jv-hint">Loading accounts…</p>}
@@ -375,6 +405,84 @@ export function AccountsSettings() {
                 account. (اعمل بوت من BotFather بأمر /newbot وانسخ التوكن والصقو هنا؛ بيتحقق
                 منو وبيتحفظ في الجهاز ده بس وما بيظهر تاني. ده ربط بوت، ما حسابك الشخصي.)
                 Read only never sends; Ask first needs your approval to send.
+              </span>
+            </div>
+          ) : s.id === 'slack' || s.id === 'discord' || s.id === 'notion' ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                aria-label={`Permission for ${s.name}`}
+                value={tokenPerms[s.id] ?? 'ask'}
+                disabled={busy === s.id}
+                onChange={(e) =>
+                  setTokenPerms((m) => ({ ...m, [s.id]: e.target.value as Exclude<Permission, 'off'> }))
+                }
+              >
+                {(Object.keys(PERMISSION_LABELS) as Exclude<Permission, 'off'>[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PERMISSION_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label={`${s.name} token`}
+                type="password"
+                autoComplete="off"
+                placeholder="Token (التوكن)"
+                value={tokens[s.id] ?? ''}
+                disabled={busy === s.id}
+                onChange={(e) => setTokens((m) => ({ ...m, [s.id]: e.target.value }))}
+              />
+              <button
+                className="jv-reset"
+                disabled={busy === s.id}
+                onClick={() => void connectToken(s.id, s.name)}
+              >
+                {busy === s.id
+                  ? 'Checking token… (بنتحقق من التوكن)'
+                  : `Link ${s.name} (اربط)`}
+              </button>
+              <span className="jv-hint">
+                {s.id === 'slack' && (
+                  <>
+                    Create an app at{' '}
+                    <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer">
+                      api.slack.com/apps
+                    </a>
+                    , add scopes under OAuth &amp; Permissions (bot: chat:write; user: the
+                    channels/groups/im read+history scopes), install it to your workspace, and
+                    paste the Bot (xoxb-) or User (xoxp-) OAuth Token here. (اعمل تطبيق في سلاك،
+                    ضيف الصلاحيات، ثبّتو في مساحة عملك، والصق التوكن هنا.){' '}
+                  </>
+                )}
+                {s.id === 'discord' && (
+                  <>
+                    Create an app at{' '}
+                    <a
+                      href="https://discord.com/developers/applications"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      discord.com/developers
+                    </a>
+                    , add a Bot, copy its token, invite the bot to your server, and paste the
+                    token here. This links a bot, not your personal account. (اعمل تطبيق وبوت
+                    في بوابة مطورين ديسكورد، انسخ توكن البوت، ادعوه لسيرفرك، والصق التوكن
+                    هنا. ده ربط بوت، ما حسابك الشخصي.){' '}
+                  </>
+                )}
+                {s.id === 'notion' && (
+                  <>
+                    Create an internal integration at{' '}
+                    <a href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer">
+                      notion.so/my-integrations
+                    </a>
+                    , copy its secret, share the pages you want with the integration in Notion,
+                    and paste the secret here. (اعمل تكامل داخلي في نوشن، انسخ السر، شارك
+                    الصفحات العايزها مع التكامل، والصق السر هنا.){' '}
+                  </>
+                )}
+                The token is checked with the service, stored on this PC only, and never shown
+                again. Read only never writes; Ask first needs your approval to write.
               </span>
             </div>
           ) : (

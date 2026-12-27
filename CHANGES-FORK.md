@@ -90,3 +90,24 @@ fork are documented here, as the license requires.
   GitHub / WhatsApp / Telegram connect flows, and the Accounts UI
   selectors. Each account can still be raised to "write" or lowered to
   "read" at any time. This supersedes the earlier "write" default note.
+- Wired real Slack, Discord and Notion linking into the account hub
+  (`src/ultron/connectors/slack_auth.py`, `discord_auth.py`,
+  `notion_auth.py`, routes `/v1/ultron/accounts/{slack,discord,notion}/connect`,
+  Accounts UI password fields with bilingual setup instructions). No
+  shipped OAuth client exists for these in the fork, so each takes a
+  pasted token validated with the service before anything is recorded:
+  Slack auth.test (bot `xoxb-` tokens stored as SLACK_BOT_TOKEN for the
+  Slack channel, user `xoxp-` tokens in connectors/slack.json for the
+  sync connector; hub records workspace/user), Discord users/@me (bot
+  token stored as DISCORD_BOT_TOKEN; hub records bot username), Notion
+  users/me (internal integration secret stored in connectors/notion.json;
+  hub records workspace/bot name; pages must be shared with the
+  integration in Notion). Invalid tokens leave the service disconnected;
+  tokens never enter accounts.json, the UI again, or logs. The generic
+  connect route now refuses these services. Disconnecting deletes the
+  stored secrets. Permission mapping, enforced in-app: Slack/Discord
+  channel send refuses at "read", needs approval at "ask" (the default),
+  sends freely at "write"; Notion's connector is read-only sync today,
+  so notion_write_allowed() is the gate any future Notion write must
+  pass. Service-side scopes/capabilities on the app/integration also
+  limit what each token can do.

@@ -2871,9 +2871,11 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
     Choices only, never secrets. Google connect runs the real OAuth consent
     flow, GitHub connect runs the OAuth device flow, WhatsApp connect
     runs the QR linking flow, and Telegram connect validates a BotFather
-    bot token (see the /accounts/github/*, /accounts/whatsapp/* and
-    /accounts/telegram/* routes); other services still record the chosen
-    account and permission until their sign-in flows are wired.
+    bot token, and Slack/Discord/Notion validate a pasted token (see the
+    /accounts/github/*, /accounts/whatsapp/*, /accounts/telegram/*,
+    /accounts/slack/*, /accounts/discord/* and /accounts/notion/*
+    routes); other services still record the chosen account and
+    permission until their sign-in flows are wired.
     """
     _check(request)
     with _ACCOUNTS_LOCK:
@@ -2916,6 +2918,13 @@ def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str,
         # Telegram uses the bot-token endpoint below so the token is
         # validated with getMe first; never record a choice without it.
         raise HTTPException(status_code=400, detail="Use Telegram bot linking to connect Telegram.")
+    if req.service_id in ("slack", "discord", "notion"):
+        # These use the token endpoints below so the token is validated
+        # with the service first; never record a choice without it.
+        raise HTTPException(
+            status_code=400,
+            detail=f"Use {req.service_id} token linking to connect {req.service_id}.",
+        )
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         try:
@@ -2952,6 +2961,21 @@ def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[s
         from ultron.connectors.telegram_auth import disconnect_telegram_account
 
         disconnect_telegram_account()
+    if req.service_id == "slack":
+        # Delete stored Slack tokens too, not just the hub choice.
+        from ultron.connectors.slack_auth import disconnect_slack_account
+
+        disconnect_slack_account()
+    if req.service_id == "discord":
+        # Delete the stored bot token too, not just the hub choice.
+        from ultron.connectors.discord_auth import disconnect_discord_account
+
+        disconnect_discord_account()
+    if req.service_id == "notion":
+        # Delete the stored integration token too, not just the hub choice.
+        from ultron.connectors.notion_auth import disconnect_notion_account
+
+        disconnect_notion_account()
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         hub.disconnect(req.service_id)
@@ -3140,6 +3164,73 @@ def ultron_accounts_telegram_connect(req: _TelegramConnect, request: Request) ->
             {"service": "telegram", "permission": result["permission"]}, "ok",
         )
         return {"services": hub.catalog()}
+
+
+class _TokenConnect(BaseModel):
+    # The token travels once, from the password field to validation and
+    # the credential store. Never logged, echoed, or put in accounts.json.
+    token: str
+    permission: str = "ask"
+
+
+def _token_connect(service_id: str, req: _TokenConnect) -> dict[str, Any]:
+    """Validate a pasted token with its service, then record the hub choice.
+
+    Validation runs outside the accounts lock; the choice is recorded only
+    after it succeeds, so a bad token leaves the service disconnected.
+    """
+    if req.permission not in ("read", "ask", "write"):
+        raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+    if service_id == "slack":
+        from ultron.connectors.slack_auth import SlackAuthError, connect_slack_account
+
+        connect, error = connect_slack_account, SlackAuthError
+    elif service_id == "discord":
+        from ultron.connectors.discord_auth import DiscordAuthError, connect_discord_account
+
+        connect, error = connect_discord_account, DiscordAuthError
+    else:
+        from ultron.connectors.notion_auth import NotionAuthError, connect_notion_account
+
+        connect, error = connect_notion_account, NotionAuthError
+    try:
+        result = connect(req.token, req.permission)
+    except error as exc:
+        log_action("accounts", "connect", {"service": service_id}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    account = result.get("account") or result.get("username", "")
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        hub.connect(service_id, account, result["permission"])
+        log_action(
+            "accounts", "connect",
+            {"service": service_id, "permission": result["permission"]}, "ok",
+        )
+        return {"services": hub.catalog()}
+
+
+@ultron_router.post("/v1/ultron/accounts/slack/connect")
+def ultron_accounts_slack_connect(req: _TokenConnect, request: Request) -> dict[str, Any]:
+    """Link Slack: validate the app token with auth.test, then record."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    return _token_connect("slack", req)
+
+
+@ultron_router.post("/v1/ultron/accounts/discord/connect")
+def ultron_accounts_discord_connect(req: _TokenConnect, request: Request) -> dict[str, Any]:
+    """Link a Discord bot: validate the token with users/@me, then record."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    return _token_connect("discord", req)
+
+
+@ultron_router.post("/v1/ultron/accounts/notion/connect")
+def ultron_accounts_notion_connect(req: _TokenConnect, request: Request) -> dict[str, Any]:
+    """Link Notion: validate the integration token with users/me, then record."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    return _token_connect("notion", req)
 
 
 @ultron_router.post("/v1/ultron/pilot")

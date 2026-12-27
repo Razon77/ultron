@@ -40,11 +40,11 @@ CATALOG: tuple[Service, ...] = (
             ("messages",), "ultron.channels.whatsapp_baileys"),
     Service("telegram", "Telegram", "api_key",
             ("messages",), "ultron.channels.telegram"),
-    Service("slack", "Slack", "oauth",
+    Service("slack", "Slack", "api_key",
             ("messages", "channels"), "ultron.connectors.slack_connector"),
     Service("discord", "Discord", "api_key",
             ("messages", "channels"), "ultron.channels.discord_channel"),
-    Service("notion", "Notion", "oauth",
+    Service("notion", "Notion", "api_key",
             ("notes", "pages"), "ultron.connectors.notion"),
     Service("dropbox", "Dropbox", "oauth",
             ("files",), "ultron.connectors.dropbox"),
@@ -127,3 +127,35 @@ class AccountHub:
     def needs_approval(self, service_id: str, action: str) -> bool:
         c = self.choices.get(service_id)
         return bool(c and c.get("connected") and action == "write" and c.get("permission") == "ask")
+
+
+def hub_permission(service_id: str, accounts_path: Any = None) -> str:
+    """Hub permission for a service, or "" if it is not hub-managed."""
+    try:
+        from ultron.core.paths import get_config_dir
+
+        path = accounts_path or (get_config_dir() / "accounts.json")
+        entry = AccountHub.load(path).choices.get(service_id) or {}
+        if entry.get("connected"):
+            return str(entry.get("permission", "ask"))
+    except Exception:
+        pass
+    return ""
+
+
+def hub_write_allowed(
+    service_id: str,
+    metadata: Any = None,
+    *,
+    accounts_path: Any = None,
+) -> bool:
+    """Write-boundary gate: read never writes, ask needs approval, write free.
+
+    Not hub-managed (legacy config/env credential) keeps the old behavior.
+    """
+    permission = hub_permission(service_id, accounts_path)
+    if permission in ("off", "read"):
+        return False
+    if permission == "ask":
+        return bool((metadata or {}).get("approved"))
+    return True
