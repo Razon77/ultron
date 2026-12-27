@@ -1,6 +1,6 @@
 <div align="center">
 
-# Nashmi Assistant · مساعد نشمي
+# Ultron
 
 ### Talk to your PC or your phone. It answers. Then it does the work.
 
@@ -8,12 +8,14 @@
 
 ### One free, open-source assistant for Windows and Android. Ask it anything out loud, or switch on **Pilot** and it uses the mouse or the touchscreen for you.
 
-> Nashmi Assistant is a product fork of [OpenUltron](https://github.com/codeWithNitish01/OpenUltron)
+> Ultron is a product fork of [OpenUltron](https://github.com/codeWithNitish01/OpenUltron)
 > by codeWithNitish01, used under the Apache License 2.0. The original
 > LICENSE and NOTICE are kept unchanged, and fork changes are documented
-> in [CHANGES-FORK.md](CHANGES-FORK.md). "Nashmi Assistant / مساعد نشمي"
-> is a working product name, not a registered trademark claim. Internal
-> package names still say `ultron`/`openjarvis` to avoid breaking code.
+> in [CHANGES-FORK.md](CHANGES-FORK.md). The product name is **Ultron**,
+> as chosen by the fork owner; no trademark claim is made, and a legal
+> trademark check is recommended before any commercial launch (Ultron is
+> also a Marvel character name). Internal package names still say
+> `ultron`/`openjarvis` to avoid breaking code.
 >
 > Product docs: [Google verification](docs/product/GOOGLE_VERIFICATION.md) ·
 > [Privacy](docs/product/PRIVACY.md) · [Terms](docs/product/TERMS.md) ·

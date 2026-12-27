@@ -1,4 +1,4 @@
-# Terms of Use — Nashmi Assistant · شروط الاستعمال — مساعد نشمي
+# Terms of Use — Ultron · شروط الاستعمال — Ultron
 
 > **Draft — needs Saif's review and a product domain before publishing.**
 > مسودة — محتاجة مراجعة سيف ونطاق رسمي قبل النشر.
@@ -6,7 +6,7 @@
 
 ## English
 
-By using Nashmi Assistant you agree to these terms.
+By using Ultron you agree to these terms.
 
 1. **What it is.** A local-first personal assistant for your own
    computer and phone. It can read connected accounts you choose and,
@@ -19,10 +19,11 @@ By using Nashmi Assistant you agree to these terms.
    Verify anything important (money, health, legal, deadlines) before
    acting on it.
 4. **No warranty.** The software is provided "as is", without warranty
-   of any kind, under the Apache License 2.0. Nashmi Assistant is a fork
+   of any kind, under the Apache License 2.0. Ultron is a fork
    of OpenUltron by codeWithNitish01; original copyright and license
-   notices are retained. "Nashmi Assistant / مساعد نشمي" is a working
-   product name and is not claimed as a registered trademark.
+   notices are retained. "Ultron" is the product name chosen by the fork
+   owner and is not claimed as a registered trademark; a legal trademark
+   check is recommended before any commercial launch.
 5. **Third-party services.** Google, GitHub, WhatsApp and other
    connected services are governed by their own terms. Their availability
    and policies can change; features depending on them may change too.
@@ -36,7 +37,7 @@ Contact: [support email on product domain — to be added]
 
 ## العربية
 
-باستعمالك مساعد نشمي انت موافق على الشروط دي.
+باستعمالك Ultron انت موافق على الشروط دي.
 
 1. **هو شنو؟** مساعد شخصي بيشتغل أولاً على كمبيوترك وتلفونك. بيقرأ
    الحسابات البتختار تربطها، وما بيكتب أو يرسل باسمك إلا بموافقتك تحت
@@ -48,9 +49,10 @@ Contact: [support email on product domain — to be added]
    أخطاء. اتأكد من أي حاجة مهمة (فلوس، صحة، قانون، مواعيد نهائية)
    قبل ما تتصرف بناءً عليها.
 4. **من غير ضمان.** البرنامج مقدم «كما هو» من غير أي ضمان، تحت رخصة
-   Apache 2.0. مساعد نشمي نسخة مطوّرة من OpenUltron لصاحبو
-   codeWithNitish01، وحقوق النشر والرخصة الأصلية محفوظة. اسم «مساعد
-   نشمي» اسم منتج مؤقت وما بنّدعي إنو علامة تجارية مسجلة.
+   Apache 2.0. Ultron نسخة مطوّرة من OpenUltron لصاحبو
+   codeWithNitish01، وحقوق النشر والرخصة الأصلية محفوظة. اسم «Ultron»
+   هو اسم المنتج الاختيارو صاحب النسخة، وما بنّدعي إنو علامة تجارية
+   مسجلة، ويُنصح بفحص قانوني للعلامة قبل أي إطلاق تجاري.
 5. **خدمات الطرف التالت.** Google وGitHub وواتساب وغيرها محكومة
    بشروطها هي، وتوفرها وسياساتها ممكن تتغير، والميزات المعتمدة عليها
    ممكن تتغير معاها.

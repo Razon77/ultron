@@ -160,9 +160,10 @@ fork are documented here, as the license requires.
   are never echoed back and never logged. Previously sign-in only failed
   with "No client credentials" and no way to enter them in the UI.
 
-- Productization pass (working name **Nashmi Assistant / مساعد نشمي**,
-  not a trademark claim; internal package names unchanged): README and
-  frontend title rebranded with OpenUltron attribution kept; one-press
+- Productization pass (product name **Ultron**, confirmed by Saif;
+  no trademark claim, legal check advised before commercial launch;
+  internal package names unchanged): README and
+  frontend title branded with OpenUltron attribution kept; one-press
   connect architecture — official builds bundle the product's own OAuth
   app credentials via env/packaging-time `bundled_oauth.json`
   (gitignored, never committed, `src/ultron/connectors/bundled_oauth.py`),
@@ -173,3 +174,13 @@ fork are documented here, as the license requires.
   and terms drafts, release readiness) and a Windows packaging script
   `scripts/build-windows-release.ps1`. Google verification itself is a
   manual Google review and is not completed by this code.
+
+- Branding revert per Saif's decision ("لا اسم الترون زي ما هو"): the
+  temporary "Nashmi Assistant / مساعد نشمي" product branding was reverted
+  to **Ultron** everywhere user-facing (README, frontend title, Accounts
+  text, product docs, Windows guide, packaging script), and bundled-OAuth
+  env vars renamed `NASHMI_*` → `ULTRON_*`. All other product work
+  (one-press bundled credentials, hidden setup fields, docs, packaging)
+  is unchanged. Note: Ultron is also a Marvel trademark, so a legal
+  check is recommended before commercial launch; this does not block
+  personal use or development.

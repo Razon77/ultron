@@ -1,11 +1,11 @@
-# Build a Nashmi Assistant Windows release zip.
+# Build a Ultron Windows release zip.
 # Run on Windows from the repo root. Bundled OAuth credentials come from
 # environment variables (CI secrets) and are written ONLY into the staging
 # folder as bundled_oauth.json - never committed. Without them the build
 # still works, but sign-in falls back to manual one-time setup fields.
 $ErrorActionPreference = "Stop"
 
-$stage = Join-Path $PWD "dist\NashmiAssistant"
+$stage = Join-Path $PWD "dist\Ultron"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
@@ -28,8 +28,8 @@ foreach ($item in $items) {
 # Inject bundled one-press OAuth credentials from CI secrets, if present.
 $bundled = @{}
 foreach ($svc in @("google", "github", "dropbox", "spotify")) {
-    $id = [Environment]::GetEnvironmentVariable("NASHMI_$($svc.ToUpper())_CLIENT_ID")
-    $secret = [Environment]::GetEnvironmentVariable("NASHMI_$($svc.ToUpper())_CLIENT_SECRET")
+    $id = [Environment]::GetEnvironmentVariable("ULTRON_$($svc.ToUpper())_CLIENT_ID")
+    $secret = [Environment]::GetEnvironmentVariable("ULTRON_$($svc.ToUpper())_CLIENT_SECRET")
     if ($id) {
         $entry = @{ client_id = $id }
         if ($secret) { $entry.client_secret = $secret }
@@ -41,10 +41,10 @@ if ($bundled.Count -gt 0) {
         Set-Content (Join-Path $stage "bundled_oauth.json") -Encoding utf8
     Write-Host "Bundled one-press credentials for: $($bundled.Keys -join ', ')"
 } else {
-    Write-Warning "No NASHMI_*_CLIENT_ID env vars set: build will show manual setup fields."
+    Write-Warning "No ULTRON_*_CLIENT_ID env vars set: build will show manual setup fields."
 }
 
-$zip = Join-Path $PWD "dist\NashmiAssistant-windows.zip"
+$zip = Join-Path $PWD "dist\Ultron-windows.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path "$stage\*" -DestinationPath $zip
 Write-Host "Done: $zip"

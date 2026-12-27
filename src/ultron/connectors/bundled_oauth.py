@@ -1,4 +1,4 @@
-"""Bundled OAuth client credentials for official Nashmi Assistant builds.
+"""Bundled OAuth client credentials for official Ultron builds.
 
 One-press connect: end users of an official release should only press
 "Sign in". That works when the release ships the product's own registered
@@ -6,11 +6,11 @@ OAuth app credentials (the same way every commercial app does), so the
 user never creates a developer app or pastes a client ID/secret.
 
 Where bundled credentials come from (first match wins, per service):
-1. Environment: ``NASHMI_{SERVICE}_CLIENT_ID`` / ``_CLIENT_SECRET``
+1. Environment: ``ULTRON_{SERVICE}_CLIENT_ID`` / ``_CLIENT_SECRET``
    (release packaging / CI injection; ``OPENJARVIS_`` prefix also honoured
    for developer builds).
 2. A JSON config file injected at packaging time, never committed:
-   ``$NASHMI_BUNDLED_OAUTH_CONFIG``, else ``bundled_oauth.json`` next to
+   ``$ULTRON_BUNDLED_OAUTH_CONFIG``, else ``bundled_oauth.json`` next to
    the executable / working directory, else ``configs/bundled_oauth.json``
    relative to the working directory. Shape::
 
@@ -42,7 +42,7 @@ _SERVICES = ("google", "github", "dropbox", "spotify")
 
 def _config_candidates() -> list[Path]:
     candidates: list[Path] = []
-    env_path = os.environ.get("NASHMI_BUNDLED_OAUTH_CONFIG", "").strip()
+    env_path = os.environ.get("ULTRON_BUNDLED_OAUTH_CONFIG", "").strip()
     if env_path:
         candidates.append(Path(env_path))
     exe_dir = Path(sys.executable).resolve().parent
@@ -71,7 +71,7 @@ def bundled_client_credentials(service: str) -> Optional[Tuple[str, str]]:
     service = service.strip().lower()
     if service not in _SERVICES:
         return None
-    for prefix in ("NASHMI", "OPENJARVIS"):
+    for prefix in ("ULTRON", "OPENJARVIS"):
         client_id = os.environ.get(f"{prefix}_{service.upper()}_CLIENT_ID", "").strip()
         client_secret = os.environ.get(
             f"{prefix}_{service.upper()}_CLIENT_SECRET", ""

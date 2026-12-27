@@ -1,4 +1,4 @@
-# Google OAuth verification checklist — Nashmi Assistant
+# Google OAuth verification checklist — Ultron
 
 Goal: end users press **Sign in with Google** once. No developer console,
 no client ID/secret pasting. That requires the product's own Google Cloud
@@ -13,8 +13,9 @@ official builds (`src/ultron/connectors/bundled_oauth.py`).
 
 ## 1. Prerequisites (needs Saif)
 
-- [ ] Confirm final product name: working name **Nashmi Assistant / مساعد نشمي**
-- [ ] Buy/choose a domain (e.g. `nashmi.app`) — required for homepage,
+- [x] Final product name confirmed by Saif: **Ultron** (legal trademark
+      check recommended before commercial launch — Marvel character name)
+- [ ] Buy/choose a domain — required for homepage,
       privacy policy URL, and domain verification
 - [ ] Publish homepage on that domain describing the app honestly
 - [ ] Publish [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md) at stable
@@ -25,15 +26,15 @@ official builds (`src/ultron/connectors/bundled_oauth.py`).
 
 ## 2. Google Cloud project (product-owned, not a user's)
 
-- [ ] Create project "Nashmi Assistant" under a product Google account
+- [ ] Create project "Ultron" under a product Google account
 - [ ] Enable APIs: Gmail, Google Calendar, Google Drive, People, Tasks
-- [ ] OAuth consent screen: **External**, app name "Nashmi Assistant",
+- [ ] OAuth consent screen: **External**, app name "Ultron",
       logo, support email, homepage URL, privacy policy URL, terms URL,
       authorized domain = product domain
 - [ ] Create OAuth client: **Desktop app** (installed-app flow with
       loopback redirect, as the code already uses)
 - [ ] Inject client ID/secret into release builds only — env
-      `NASHMI_GOOGLE_CLIENT_ID` / `NASHMI_GOOGLE_CLIENT_SECRET` or a
+      `ULTRON_GOOGLE_CLIENT_ID` / `ULTRON_GOOGLE_CLIENT_SECRET` or a
       packaging-time `bundled_oauth.json`. **Never commit them.**
       A desktop client secret is not truly secret; verification and
       per-user consent are the real protection.
@@ -83,7 +84,7 @@ before promising dates.
 ## 6. Same pattern for other services
 
 - GitHub: register a product OAuth App, enable Device Flow, bundle only
-  the client ID (`NASHMI_GITHUB_CLIENT_ID`). No secret, no review queue.
+  the client ID (`ULTRON_GITHUB_CLIENT_ID`). No secret, no review queue.
 - Dropbox: product app + production approval; bundle ID/secret at packaging.
 - Spotify: product app; quota extension request for public use.
 - WhatsApp/Telegram/Slack/Discord/Notion/Outlook/Obsidian keep their

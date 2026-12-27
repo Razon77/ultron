@@ -1,4 +1,4 @@
-# Privacy Policy — Nashmi Assistant · سياسة الخصوصية — مساعد نشمي
+# Privacy Policy — Ultron · سياسة الخصوصية — Ultron
 
 > **Draft — needs Saif's review and a product domain before publishing.**
 > مسودة — محتاجة مراجعة سيف ونطاق رسمي قبل النشر.
@@ -6,7 +6,7 @@
 
 ## English
 
-Nashmi Assistant is a local-first personal assistant that runs on your
+Ultron is a local-first personal assistant that runs on your
 own computer or phone.
 
 **What we collect:** By default, nothing leaves your device. Your
@@ -22,7 +22,7 @@ lower a permission or disconnect an account at any time in Settings →
 Accounts; disconnecting deletes the stored tokens for that account from
 your device.
 
-**Google user data:** If you connect Google, Nashmi Assistant accesses
+**Google user data:** If you connect Google, Ultron accesses
 only the data covered by the scopes you approve (such as mail, calendar,
 files, contacts, or tasks), only to provide the features you asked for,
 on your device. We do not sell Google user data, do not use it for ads,
@@ -43,7 +43,7 @@ service's own security settings as well.
 
 ## العربية
 
-مساعد نشمي مساعد شخصي بيشتغل أولاً على جهازك انت، كمبيوترك أو تلفونك.
+Ultron مساعد شخصي بيشتغل أولاً على جهازك انت، كمبيوترك أو تلفونك.
 
 **بنُجمع شنو؟** افتراضياً ما في أي حاجة بتطلع من جهازك. محادثاتك
 وذاكرتك وإعداداتك ومفاتيح حساباتك المربوطة بتتحفظ محلياً في جهازك.

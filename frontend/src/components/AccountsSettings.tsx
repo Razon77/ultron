@@ -343,7 +343,7 @@ export function AccountsSettings() {
     <fieldset>
       <legend>Accounts (الحسابات)</legend>
       <p className="jv-hint">
-        Nashmi Assistant (مساعد نشمي): connect only the accounts you choose, at the
+        Ultron: connect only the accounts you choose, at the
         permission you choose. New connections start
         at Ask first (اسألني أول): read freely, write only after your approval. Google and GitHub
         open their real sign-in in your browser, WhatsApp shows a QR code to scan with your
