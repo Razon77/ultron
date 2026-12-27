@@ -187,7 +187,7 @@ fork are documented here, as the license requires.
 
 - Distribution decision (Saif: "خلي كاتطبيق في github مو موقع ما محتاجين
   دومين"): Ultron ships as an app through GitHub Releases, with no
-  website and no custom domain. Added `.github/workflows/release.yml`
+  website and no custom domain. Prepared `.github/workflows/release.yml`
   (a `v*` tag builds the Windows zip on a Windows runner, checksums
   it, uploads a workflow artifact and attaches zip + SHA256 to the
   GitHub Release with Arabic+English notes; manual dispatch builds an
@@ -202,3 +202,11 @@ fork are documented here, as the license requires.
   verified owned domain for restricted scopes, with the unverified-app
   warning and test-user limits until verification passes — app
   distribution itself needs neither.
+
+  Note: the Muse GitHub App lacks the `workflows` permission, so the
+  workflow file itself could not be pushed by the agent (GitHub 403 on
+  tree creation); it must be added once by the repo owner through the
+  GitHub web UI (Add file > Create new file >
+  `.github/workflows/release.yml`, paste the prepared content) or by
+  granting the app workflow permission. Everything else in this entry
+  is pushed.

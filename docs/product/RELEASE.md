@@ -37,7 +37,11 @@ via GitHub Pages at https://alkingking5034-coder.github.io/OpenUltron-/
 (enable once: Settings > Pages > Deploy from a branch > branch >
 `/docs`; switch the branch to `main` after this branch merges).
 
-`.github/workflows/release.yml` automates packaging:
+`.github/workflows/release.yml` automates packaging (one-time setup:
+the Muse GitHub App has no `workflows` permission, so the repo
+owner adds this file once via the GitHub web UI — Add file > Create
+new file > `.github/workflows/release.yml` — pasting the prepared
+workflow content; after that it runs on its own):
 
 - Push a `v*` tag → builds the Windows zip on a Windows runner,
   checksums it (SHA256), uploads it as a workflow artifact, and
