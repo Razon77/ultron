@@ -68,6 +68,21 @@ GOOGLE_ALL_SCOPES: List[str] = [
     "https://www.googleapis.com/auth/tasks.readonly",
 ]
 
+# Read-only variant for the account hub's "read" permission: the same Google
+# products, but every scope is .readonly, so a read-only connection cannot
+# modify mail or calendar even if asked. "ask"/"write" use GOOGLE_ALL_SCOPES
+# (gmail.modify + calendar) and rely on the hub permission gate in the app.
+GOOGLE_READ_SCOPES: List[str] = [
+    "openid",
+    "email",
+    "profile",
+    "https://www.googleapis.com/auth/drive.readonly",
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/contacts.readonly",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/tasks.readonly",
+]
+
 OAUTH_PROVIDERS: Dict[str, OAuthProvider] = {
     "google": OAuthProvider(
         name="google",
@@ -667,6 +682,7 @@ def run_connector_oauth(
     connector_id: str,
     client_id: str = "",
     client_secret: str = "",
+    scopes: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Run a complete OAuth flow for *connector_id*.
 
@@ -705,7 +721,7 @@ def run_connector_oauth(
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope": " ".join(provider.scopes),
+        "scope": " ".join(scopes if scopes is not None else provider.scopes),
         **provider.extra_auth_params,
     }
     auth_url = f"{provider.auth_endpoint}?{urlencode(params)}"
@@ -737,3 +753,67 @@ def run_connector_oauth(
         save_tokens(str(_CONNECTORS_DIR / filename), payload)
 
     return tokens
+
+
+# ---------------------------------------------------------------------------
+# Account hub: real Google sign-in / disconnect
+# ---------------------------------------------------------------------------
+
+
+def google_account_email(tokens: Dict[str, Any]) -> str:
+    """Best-effort email for the signed-in Google account, "" if unknown.
+
+    Tries the OpenID userinfo endpoint with the fresh access token, then
+    falls back to decoding the id_token payload. The email is only a label
+    for the account hub; it is not used for authorization decisions.
+    """
+    access_token = tokens.get("access_token", "")
+    if access_token:
+        try:
+            import httpx
+
+            resp = httpx.get(
+                "https://openidconnect.googleapis.com/v1/userinfo",
+                headers={"Authorization": f"Bearer {access_token}"},
+                timeout=15.0,
+            )
+            if resp.status_code == 200:
+                email = resp.json().get("email", "")
+                if email:
+                    return str(email)
+        except Exception:
+            pass
+    id_token = tokens.get("id_token", "")
+    if id_token and id_token.count(".") == 2:
+        try:
+            payload = id_token.split(".")[1]
+            payload += "=" * (-len(payload) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(payload))
+            return str(claims.get("email", ""))
+        except Exception:
+            return ""
+    return ""
+
+
+def connect_google_account(permission: str = "read") -> str:
+    """Run the real Google OAuth consent flow; return the account email.
+
+    Reuses run_connector_oauth, so tokens land in the existing connector
+    credential store (google.json and per-product copies), never in the
+    account hub file. "read" requests GOOGLE_READ_SCOPES; "ask"/"write"
+    request the combined scopes the existing connectors expect, with the
+    hub permission level gating writes inside the app.
+
+    Raises RuntimeError with a user-facing message when client credentials
+    are not set up yet, consent is denied, or the callback times out.
+    """
+    scopes = GOOGLE_READ_SCOPES if permission == "read" else GOOGLE_ALL_SCOPES
+    tokens = run_connector_oauth("gmail", scopes=scopes)
+    return google_account_email(tokens)
+
+
+def disconnect_google_account() -> None:
+    """Delete every stored Google credential file for this provider."""
+    provider = OAUTH_PROVIDERS["google"]
+    for filename in provider.credential_files:
+        delete_tokens(str(_CONNECTORS_DIR / filename))

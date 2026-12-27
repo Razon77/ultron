@@ -3,9 +3,9 @@ import { authHeaders } from '../lib/api';
 import { hub } from '../lib/phone';
 
 // Account hub: the user chooses which accounts Ultron is connected to and at
-// what permission. Connecting here records that choice and the account label;
-// the real OAuth sign-in per service comes in a later pass, so no password or
-// key is ever typed into this page.
+// what permission. Google connect opens the real Google sign-in in the
+// browser; other services record the choice until their sign-in is wired.
+// No password or key is ever typed into this page.
 
 type Permission = 'off' | 'read' | 'ask' | 'write';
 
@@ -31,7 +31,10 @@ async function call(path: string, body?: unknown): Promise<Service[]> {
     headers: authHeaders(body === undefined ? undefined : { 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(`accounts ${r.status}`);
+  if (!r.ok) {
+    const data = (await r.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(data.detail || `accounts ${r.status}`);
+  }
   const data = (await r.json()) as { services: Service[] };
   return data.services;
 }
@@ -40,13 +43,17 @@ export function AccountsSettings() {
   const [services, setServices] = useState<Service[] | null>(null);
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
 
-  const run = useCallback(async (path: string, body?: unknown) => {
+  const run = useCallback(async (path: string, body?: unknown, busyId = '') => {
     try {
       setError('');
+      setBusy(busyId);
       setServices(await call(path, body));
-    } catch {
-      setError('Could not reach the accounts service on this PC.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not reach the accounts service on this PC.');
+    } finally {
+      setBusy('');
     }
   }, []);
 
@@ -58,8 +65,8 @@ export function AccountsSettings() {
     <fieldset>
       <legend>Accounts (الحسابات)</legend>
       <p className="jv-hint">
-        Connect only the accounts you choose, at the permission you choose. Connecting records your
-        choice here; signing in to each service itself comes next, and no password is typed on this page.
+        Connect only the accounts you choose, at the permission you choose. Google opens its real
+        sign-in in your browser (read-only scopes at Read only); no password is typed on this page.
       </p>
       {error && <p className="jv-hint">{error}</p>}
       {services === null && !error && <p className="jv-hint">Loading accounts…</p>}
@@ -96,6 +103,25 @@ export function AccountsSettings() {
               >
                 Disconnect (افصل)
               </button>
+            </div>
+          ) : s.id === 'google' ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                className="jv-reset"
+                disabled={busy === 'google'}
+                onClick={() =>
+                  void run(
+                    '/v1/ultron/accounts/connect',
+                    { service_id: 'google', account: '', permission: 'read' },
+                    'google',
+                  )
+                }
+              >
+                {busy === 'google'
+                  ? 'Waiting for Google sign-in… (في انتظار تسجيل الدخول)'
+                  : 'Sign in with Google (سجّل دخول Google)'}
+              </button>
+              <span className="jv-hint">Starts read-only; raise the permission after connecting.</span>
             </div>
           ) : (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

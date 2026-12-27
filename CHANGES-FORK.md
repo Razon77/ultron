@@ -19,3 +19,13 @@ fork are documented here, as the license requires.
   API routes under `/v1/ultron/accounts`, and an Accounts section in Settings
   with connect/disconnect and a permission selector. Real per-service OAuth
   sign-in is a later pass; connecting records the chosen account and permission.
+- Wired real Google sign-in into the account hub: connecting Google runs the
+  existing connector OAuth consent flow (browser), records the signed-in
+  email and chosen permission only after consent succeeds, and disconnecting
+  deletes the stored Google credential files. Permission mapping: "read"
+  requests read-only Google scopes (gmail/calendar/drive/contacts/tasks
+  .readonly); "ask"/"write" request the combined scopes the existing
+  connectors expect (gmail.modify, calendar), with writes gated by the hub
+  permission level inside the app. Tokens stay in the connector credential
+  store, never in accounts.json. Other services still record the choice
+  until their sign-in flows are wired.

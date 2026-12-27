@@ -2868,8 +2868,9 @@ def _accounts_write_guard() -> None:
 def ultron_accounts(request: Request) -> dict[str, Any]:
     """Account hub catalog: every service the user may connect, with state.
 
-    Choices only, never secrets. Real OAuth sign-in per service is a later
-    pass; connecting here records the user's chosen account and permission.
+    Choices only, never secrets. Google connect runs the real OAuth consent
+    flow; other services still record the chosen account and permission
+    until their sign-in flows are wired.
     """
     _check(request)
     with _ACCOUNTS_LOCK:
@@ -2880,10 +2881,30 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
 def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
     _accounts_write_guard()
+    account = req.account.strip()
+    if req.service_id == "google":
+        # Real Google sign-in: browser consent via the existing connector
+        # OAuth flow. Runs outside the accounts lock because it blocks until
+        # the user consents, denies, or the callback times out. The hub
+        # choice is recorded only after consent succeeds, so a failure or
+        # cancel leaves Google disconnected.
+        if req.permission not in ("read", "ask", "write"):
+            raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+        from ultron.connectors.oauth import connect_google_account
+
+        try:
+            email = connect_google_account(req.permission)
+        except Exception as exc:
+            log_action("accounts", "connect", {"service": "google"}, "failed")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Google sign-in did not complete: {exc}",
+            ) from exc
+        account = email or account
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         try:
-            hub.connect(req.service_id, req.account.strip(), req.permission)
+            hub.connect(req.service_id, account, req.permission)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Unknown service") from exc
         except ValueError as exc:
@@ -2896,6 +2917,11 @@ def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str,
 def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
     _accounts_write_guard()
+    if req.service_id == "google":
+        # Remove stored Google tokens too, not just the hub choice.
+        from ultron.connectors.oauth import disconnect_google_account
+
+        disconnect_google_account()
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         hub.disconnect(req.service_id)
