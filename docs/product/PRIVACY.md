@@ -1,8 +1,9 @@
 # Privacy Policy — Ultron · سياسة الخصوصية — Ultron
 
-> **Draft — needs Saif's review and a product domain before publishing.**
-> مسودة — محتاجة مراجعة سيف ونطاق رسمي قبل النشر.
-> Last updated: 2026-12-27 (draft)
+> Canonical published copy: `docs/privacy.md`, served at https://alkingking5034-coder.github.io/OpenUltron-/privacy/ (GitHub Pages, no custom domain). Keep both copies in sync.
+
+> Published via GitHub Pages — no custom domain. منشورة عبر GitHub Pages من غير دومين خاص.
+> Last updated: 2026-12-27
 
 ## English
 
@@ -39,7 +40,7 @@ turn it on.
 settings, and tokens. Revoke access any time from the connected
 service's own security settings as well.
 
-**Contact:** [support email on product domain — to be added]
+**Contact:** Open an issue at https://github.com/alkingking5034-coder/OpenUltron-/issues
 
 ## العربية
 
@@ -68,4 +69,4 @@ Ultron مساعد شخصي بيشتغل أولاً على جهازك انت، ك
 **تحكمك:** امسح مجلد بيانات التطبيق المحلي عشان تمسح الذاكرة والإعدادات
 والمفاتيح، واسحب الصلاحية في أي وقت من إعدادات أمان الخدمة ذاتها.
 
-**التواصل:** [إيميل دعم على نطاق المنتج — حيُضاف]
+**التواصل:** افتح بلاغ في https://github.com/alkingking5034-coder/OpenUltron-/issues

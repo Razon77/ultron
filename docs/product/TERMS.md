@@ -1,8 +1,9 @@
 # Terms of Use — Ultron · شروط الاستعمال — Ultron
 
-> **Draft — needs Saif's review and a product domain before publishing.**
-> مسودة — محتاجة مراجعة سيف ونطاق رسمي قبل النشر.
-> Last updated: 2026-12-27 (draft)
+> Canonical published copy: `docs/terms.md`, served at https://alkingking5034-coder.github.io/OpenUltron-/terms/ (GitHub Pages, no custom domain). Keep both copies in sync.
+
+> Published via GitHub Pages — no custom domain. منشورة عبر GitHub Pages من غير دومين خاص.
+> Last updated: 2026-12-27
 
 ## English
 
@@ -30,10 +31,10 @@ By using Ultron you agree to these terms.
 6. **Acceptable use.** Do not use the assistant to break the law, spam,
    impersonate others, or access accounts or data you are not authorized
    to access.
-7. **Changes.** These terms may be updated; the version published on the
-   product website applies.
+7. **Changes.** These terms may be updated; the version published at
+   https://alkingking5034-coder.github.io/OpenUltron-/terms/ applies.
 
-Contact: [support email on product domain — to be added]
+Contact: https://github.com/alkingking5034-coder/OpenUltron-/issues
 
 ## العربية
 
@@ -59,7 +60,7 @@ Contact: [support email on product domain — to be added]
 6. **الاستعمال المقبول.** ما تستعمل المساعد في مخالفة القانون أو
    الإزعاج أو انتحال شخصية غيرك أو الوصول لحسابات أو بيانات ما عندك
    تصريح ليها.
-7. **التغييرات.** الشروط دي ممكن تتحدث، والنسخة المنشورة في موقع
-   المنتج هي المعتمدة.
+7. **التغييرات.** الشروط دي ممكن تتحدث، والنسخة المنشورة في
+   https://alkingking5034-coder.github.io/OpenUltron-/terms/ هي المعتمدة.
 
-التواصل: [إيميل دعم على نطاق المنتج — حيُضاف]
+التواصل: https://github.com/alkingking5034-coder/OpenUltron-/issues

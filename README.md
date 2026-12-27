@@ -48,10 +48,23 @@
 
 | 💻 **PC (Windows 10/11)** | 📱 **Phone (Android)** |
 |---|---|
-| 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 22.22+](https://nodejs.org) | 1. Download [`Ultron-1.0.7-test-arm64.apk`](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.7-test) on your phone |
-| 2. Clone the repo and [install it](#on-your-pc-windows) | 2. Open it and allow the install |
+| 1. Download the latest **`Ultron-windows-<version>.zip`** from [GitHub Releases](https://github.com/alkingking5034-coder/OpenUltron-/releases) | 1. Download [`Ultron-1.0.7-test-arm64.apk`](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.7-test) on your phone |
+| 2. Unzip it anywhere | 2. Open it and allow the install |
 | 3. Double-click **`Start Ultron.cmd`** | 3. Pick how it thinks: your PC, a free AI key, or Google Gemma on the phone itself |
 | 4. Say **"Ultron, what's the weather?"** | 4. Tap the orb and ask **"What's the weather in Pune?"** |
+
+> **بالعربي:** Ultron تطبيق، ما موقع. نزّل أحدث نسخة ويندوز من
+> [صفحة الإصدارات في GitHub](https://github.com/alkingking5034-coder/OpenUltron-/releases)،
+> فك ضغط الملف في أي مكان، واضغط دبل كليك على **Start Ultron.cmd**.
+> ما محتاج دومين ولا حساب عندنا، والصوت اختياري والكتابة هي الأساس.
+> المطورين البعايزين يبنوا من المصدر: [دليل الويندوز بالعربي](docs/getting-started/windows-ar.md).
+>
+> Developers building from source instead: install
+> [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+> [Node.js 22.22+](https://nodejs.org), clone this repo, and follow
+> [the PC guide](#on-your-pc-windows). Privacy and terms:
+> https://alkingking5034-coder.github.io/OpenUltron-/privacy/ ·
+> https://alkingking5034-coder.github.io/OpenUltron-/terms/
 
 📖 **Step by step, with help for common problems: [PC guide](docs/getting-started/voice-assistant.md) · [Android guide](docs/getting-started/android.md)**
 

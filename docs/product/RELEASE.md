@@ -27,6 +27,32 @@ Prerequisite: Google verification (see
 credentials still shows Google's "unverified app" warning to everyone
 except test users.
 
+## Distribution: GitHub Releases, no website/domain
+
+Ultron is an app distributed through this repository's
+[GitHub Releases](https://github.com/alkingking5034-coder/OpenUltron-/releases).
+No website and no custom domain are needed to ship it. Privacy,
+terms and a minimal homepage are published from the `docs/` folder
+via GitHub Pages at https://alkingking5034-coder.github.io/OpenUltron-/
+(enable once: Settings > Pages > Deploy from a branch > branch >
+`/docs`; switch the branch to `main` after this branch merges).
+
+`.github/workflows/release.yml` automates packaging:
+
+- Push a `v*` tag → builds the Windows zip on a Windows runner,
+  checksums it (SHA256), uploads it as a workflow artifact, and
+  attaches zip + checksum to the GitHub Release for that tag
+  (creating the release with Arabic+English notes if needed).
+- Manual `workflow_dispatch` → same build, artifact only, for testing
+  before tagging.
+- Bundled one-press OAuth credentials are read **only** from GitHub
+  Actions secrets (`ULTRON_GOOGLE_CLIENT_ID`,
+  `ULTRON_GOOGLE_CLIENT_SECRET`, `ULTRON_GITHUB_CLIENT_ID`,
+  `ULTRON_DROPBOX_CLIENT_ID`, `ULTRON_DROPBOX_CLIENT_SECRET`,
+  `ULTRON_SPOTIFY_CLIENT_ID`, `ULTRON_SPOTIFY_CLIENT_SECRET`) and
+  injected into the zip at packaging time. They are never committed.
+  Without secrets the build still succeeds with manual setup fields.
+
 ## Windows packaging
 
 `scripts/build-windows-release.ps1` (run on Windows):
@@ -45,9 +71,9 @@ Android packaging follows after the Windows product stabilizes.
 ## Release checklist
 
 - [x] Saif confirms product name: **Ultron**
-- [ ] Saif chooses product domain; legal trademark check before commercial launch
-- [ ] Privacy/Terms published at stable URLs; support email live
+- [x] No domain (Saif): app via GitHub Releases; legal trademark check still advised before commercial launch
+- [ ] Enable GitHub Pages (Settings > Pages > branch > `/docs`) so privacy/terms/homepage URLs are live
 - [ ] Google verification submitted (restricted scopes may need CASA)
 - [ ] GitHub/Dropbox/Spotify product apps registered, credentials in CI secrets
 - [ ] Clean-machine Windows test: install → one-press Google/GitHub sign-in
-- [ ] Tag `v0.1.0`, attach zip + checksums, write release notes in Arabic + English
+- [ ] Tag `v0.1.0` — the release workflow builds and attaches zip + SHA256 checksum with Arabic + English notes automatically

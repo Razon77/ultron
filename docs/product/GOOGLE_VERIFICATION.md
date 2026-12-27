@@ -15,22 +15,38 @@ official builds (`src/ultron/connectors/bundled_oauth.py`).
 
 - [x] Final product name confirmed by Saif: **Ultron** (legal trademark
       check recommended before commercial launch — Marvel character name)
-- [ ] Buy/choose a domain — required for homepage,
-      privacy policy URL, and domain verification
-- [ ] Publish homepage on that domain describing the app honestly
-- [ ] Publish [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md) at stable
-      URLs on the same domain (review drafts first)
-- [ ] Verify domain ownership in Google Search Console with the same
-      Google account that owns the Cloud project
-- [ ] Support email on the domain (e.g. `support@…`)
+- [x] No custom domain purchase (Saif's decision): Ultron is an app
+      distributed through **GitHub Releases**, not a website. The app
+      itself needs no website or domain at all.
+- [ ] Enable GitHub Pages once (repository Settings > Pages > Deploy
+      from a branch > branch > `/docs`) so the homepage, privacy and
+      terms are live at stable URLs:
+      - Homepage: https://alkingking5034-coder.github.io/OpenUltron-/
+      - Privacy: https://alkingking5034-coder.github.io/OpenUltron-/privacy/
+      - Terms: https://alkingking5034-coder.github.io/OpenUltron-/terms/
+- [ ] Support contact: GitHub Issues for users; for Google's consent
+      screen, the product Google account's own email is the support
+      email — no domain email needed.
+
+> Honest limits of the no-domain route: `github.io` is a shared
+> domain you do not own, so you cannot verify ownership of it in
+> Search Console (a URL-prefix property for the Pages site is the
+> most you can verify). Google may still require a verified domain
+> you own before approving **restricted** scopes (Gmail/Drive), and
+> until verification passes the app shows an "unverified app"
+> warning and only test users can sign in. Distribution through
+> GitHub Releases works regardless; only Google's approval is
+> affected. If Google insists, a domain can be bought later and the
+> same pages moved — nothing in the app changes.
 
 ## 2. Google Cloud project (product-owned, not a user's)
 
 - [ ] Create project "Ultron" under a product Google account
 - [ ] Enable APIs: Gmail, Google Calendar, Google Drive, People, Tasks
 - [ ] OAuth consent screen: **External**, app name "Ultron",
-      logo, support email, homepage URL, privacy policy URL, terms URL,
-      authorized domain = product domain
+      logo, support email, homepage URL, privacy policy URL and terms
+      URL = the GitHub Pages URLs above (authorized domain:
+      `alkingking5034-coder.github.io`)
 - [ ] Create OAuth client: **Desktop app** (installed-app flow with
       loopback redirect, as the code already uses)
 - [ ] Inject client ID/secret into release builds only — env

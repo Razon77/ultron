@@ -184,3 +184,21 @@ fork are documented here, as the license requires.
   is unchanged. Note: Ultron is also a Marvel trademark, so a legal
   check is recommended before commercial launch; this does not block
   personal use or development.
+
+- Distribution decision (Saif: "خلي كاتطبيق في github مو موقع ما محتاجين
+  دومين"): Ultron ships as an app through GitHub Releases, with no
+  website and no custom domain. Added `.github/workflows/release.yml`
+  (a `v*` tag builds the Windows zip on a Windows runner, checksums
+  it, uploads a workflow artifact and attaches zip + SHA256 to the
+  GitHub Release with Arabic+English notes; manual dispatch builds an
+  artifact only; bundled one-press OAuth credentials come only from
+  GitHub Actions `ULTRON_*` secrets, never committed). Privacy, terms
+  and a minimal homepage now live as publish-ready pages under `docs/`
+  (`index.md`, `privacy.md`, `terms.md`, `_config.yml`) for GitHub
+  Pages at alkingking5034-coder.github.io/OpenUltron-/ (enable once in
+  Settings > Pages, branch + `/docs`). README now points to GitHub
+  Releases as the primary download path with an Arabic note, and the
+  product docs record honestly that Google may still require a
+  verified owned domain for restricted scopes, with the unverified-app
+  warning and test-user limits until verification passes — app
+  distribution itself needs neither.
