@@ -11,7 +11,7 @@ def test_everything_starts_disconnected(tmp_path):
 
 def test_user_chooses_account_and_permission(tmp_path):
     hub = AccountHub.load(tmp_path / "accounts.json")
-    hub.connect("google", "saif@example.com")
+    hub.connect("google", "saif@example.com", "read")
     assert hub.can("google", "read")
     assert not hub.can("google", "write")
     hub.set_permission("google", "ask")
@@ -37,3 +37,11 @@ def test_unknown_service_and_bad_permission_rejected(tmp_path):
         hub.connect("myspace", "saif")
     with pytest.raises(ValueError):
         hub.connect("google", "saif", "everything")
+
+
+def test_new_connections_default_to_write(tmp_path):
+    hub = AccountHub.load(tmp_path / "accounts.json")
+    hub.connect("github", "saif")
+    assert hub.can("github", "read") and hub.can("github", "write")
+    hub.set_permission("github", "read")
+    assert hub.can("github", "read") and not hub.can("github", "write")

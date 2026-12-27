@@ -1,7 +1,8 @@
 """Account hub: one place where the user chooses which accounts to connect.
 
 Jarvis-style rule: the assistant is connected to everything the user chose,
-and to nothing they did not. Every service starts disconnected and read-only.
+and to nothing they did not. Every service starts disconnected; new connections default to "write"
+(read and write, Saif's choice) and can be lowered per account at any time.
 The user picks the account, the permission level, and can disconnect at any
 time. This module stores choices only, never secrets: tokens and keys stay in
 the existing connector credential store.
@@ -86,7 +87,7 @@ class AccountHub:
             })
         return out
 
-    def connect(self, service_id: str, account: str, permission: str = "read") -> dict[str, Any]:
+    def connect(self, service_id: str, account: str, permission: str = "write") -> dict[str, Any]:
         if service_id not in _BY_ID:
             raise KeyError(f"unknown service: {service_id}")
         if permission not in PERMISSION_LEVELS or permission == "off":

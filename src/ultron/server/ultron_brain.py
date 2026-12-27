@@ -2835,7 +2835,7 @@ def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
 class _AccountConnect(BaseModel):
     service_id: str
     account: str = ""
-    permission: str = "read"
+    permission: str = "write"
 
 
 class _AccountService(BaseModel):
@@ -2869,8 +2869,9 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
     """Account hub catalog: every service the user may connect, with state.
 
     Choices only, never secrets. Google connect runs the real OAuth consent
-    flow; other services still record the chosen account and permission
-    until their sign-in flows are wired.
+    flow and GitHub connect runs the OAuth device flow (see the
+    /accounts/github/* routes); other services still record the chosen
+    account and permission until their sign-in flows are wired.
     """
     _check(request)
     with _ACCOUNTS_LOCK:
@@ -2901,6 +2902,10 @@ def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str,
                 detail=f"Google sign-in did not complete: {exc}",
             ) from exc
         account = email or account
+    if req.service_id == "github":
+        # GitHub uses the device-flow endpoints below so the UI can show
+        # the user code; never record a GitHub choice without real sign-in.
+        raise HTTPException(status_code=400, detail="Use GitHub sign-in to connect GitHub.")
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         try:
@@ -2922,6 +2927,11 @@ def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[s
         from ultron.connectors.oauth import disconnect_google_account
 
         disconnect_google_account()
+    if req.service_id == "github":
+        # Remove the stored GitHub token too, not just the hub choice.
+        from ultron.connectors.github_auth import disconnect_github_account
+
+        disconnect_github_account()
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         hub.disconnect(req.service_id)
@@ -2943,6 +2953,68 @@ def ultron_accounts_permission(req: _AccountPermission, request: Request) -> dic
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         log_action("accounts", "permission", {"service": req.service_id, "permission": req.permission}, "ok")
         return {"services": hub.catalog()}
+
+
+class _GitHubStart(BaseModel):
+    permission: str = "write"
+
+
+class _GitHubPending(BaseModel):
+    pending_id: str
+
+
+@ultron_router.post("/v1/ultron/accounts/github/start")
+def ultron_accounts_github_start(req: _GitHubStart, request: Request) -> dict[str, Any]:
+    """Begin GitHub device-flow sign-in; returns the code the UI shows."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    if req.permission not in ("read", "ask", "write"):
+        raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+    from ultron.connectors.github_auth import GitHubAuthError, start_github_sign_in
+
+    try:
+        return start_github_sign_in(req.permission)
+    except GitHubAuthError as exc:
+        log_action("accounts", "connect", {"service": "github"}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@ultron_router.post("/v1/ultron/accounts/github/complete")
+def ultron_accounts_github_complete(req: _GitHubPending, request: Request) -> dict[str, Any]:
+    """Wait for the user to approve on GitHub, then record the connection.
+
+    Blocks while polling GitHub (outside the accounts lock). The hub choice
+    is recorded only after approval succeeds, so denial, expiry or cancel
+    leaves GitHub disconnected.
+    """
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    from ultron.connectors.github_auth import GitHubAuthError, complete_github_sign_in
+
+    try:
+        result = complete_github_sign_in(req.pending_id)
+    except GitHubAuthError as exc:
+        log_action("accounts", "connect", {"service": "github"}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        hub.connect("github", result["login"], result["permission"])
+        log_action(
+            "accounts", "connect",
+            {"service": "github", "permission": result["permission"]}, "ok",
+        )
+        return {"services": hub.catalog()}
+
+
+@ultron_router.post("/v1/ultron/accounts/github/cancel")
+def ultron_accounts_github_cancel(req: _GitHubPending, request: Request) -> dict[str, Any]:
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    from ultron.connectors.github_auth import cancel_github_sign_in
+
+    cancel_github_sign_in(req.pending_id)
+    with _ACCOUNTS_LOCK:
+        return {"services": _accounts_hub().catalog()}
 
 
 @ultron_router.post("/v1/ultron/pilot")

@@ -29,3 +29,23 @@ fork are documented here, as the license requires.
   permission level inside the app. Tokens stay in the connector credential
   store, never in accounts.json. Other services still record the choice
   until their sign-in flows are wired.
+- Wired real GitHub sign-in into the account hub via the OAuth device flow
+  (`src/ultron/connectors/github_auth.py`, routes
+  `/v1/ultron/accounts/github/start|complete|cancel`, Accounts UI shows the
+  user code): no client secret is shipped or stored; the user creates an
+  OAuth App once, enables Device Flow, and supplies only its Client ID
+  (OPENJARVIS_GITHUB_CLIENT_ID or connectors/github_oauth.json), with a
+  clear setup message/link in the UI error until then. The token is stored
+  in connectors/github.json (the file the existing GitHub notifications
+  connector reads), the hub records the GitHub login only after approval,
+  denial/expiry/cancel leaves GitHub disconnected, and disconnect deletes
+  the stored token. Permission mapping: "read" = read:user + notifications
+  (GitHub has no read-only scope for private repos, so read-only cannot see
+  them); "ask"/"write" add the "repo" scope, which can write at GitHub's
+  level, with writes gated by the hub permission level in-app. Changing
+  permission after connecting does not change granted scopes; reconnect to
+  change them.
+- New account connections now default to "write" (read and write, Saif's
+  choice) in the account hub, the API, and the Accounts UI selectors
+  (Google, GitHub, and generic services); each account's permission can
+  still be lowered to "ask" or "read" at any time.
