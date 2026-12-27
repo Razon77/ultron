@@ -14,3 +14,8 @@ fork are documented here, as the license requires.
   as optional and text as the default.
 - Product direction for this fork: text-first interface, voice as a per-user
   opt-in, personal assistant first and a product later.
+- Added an account hub: `src/ultron/connectors/account_hub.py` (service
+  catalog, user choices, permission levels off/read/ask/write, no secrets),
+  API routes under `/v1/ultron/accounts`, and an Accounts section in Settings
+  with connect/disconnect and a permission selector. Real per-service OAuth
+  sign-in is a later pass; connecting records the chosen account and permission.

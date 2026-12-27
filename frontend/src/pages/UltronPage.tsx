@@ -22,6 +22,7 @@ import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { Tip } from '../components/Tip';
+import { AccountsSettings } from '../components/AccountsSettings';
 import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, saveQr, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
@@ -2566,6 +2567,8 @@ export function UltronPage() {
               </Tip>
               <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
             </label>
+
+            <AccountsSettings />
 
             <fieldset>
               <legend>Your voice</legend>

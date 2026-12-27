@@ -2832,6 +2832,93 @@ def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
     return {"on": req.on}
 
 
+class _AccountConnect(BaseModel):
+    service_id: str
+    account: str = ""
+    permission: str = "read"
+
+
+class _AccountService(BaseModel):
+    service_id: str
+
+
+class _AccountPermission(BaseModel):
+    service_id: str
+    permission: str
+
+
+_ACCOUNTS_LOCK = threading.Lock()
+
+
+def _accounts_hub() -> Any:
+    from ultron.connectors.account_hub import AccountHub
+    from ultron.core.paths import get_config_dir
+
+    return AccountHub.load(get_config_dir() / "accounts.json")
+
+
+def _accounts_write_guard() -> None:
+    from ultron import owner_lock
+
+    if owner_lock.locked() and not owner_lock.owner_ok.get():
+        raise HTTPException(status_code=403, detail="Owner lock is on")
+
+
+@ultron_router.get("/v1/ultron/accounts")
+def ultron_accounts(request: Request) -> dict[str, Any]:
+    """Account hub catalog: every service the user may connect, with state.
+
+    Choices only, never secrets. Real OAuth sign-in per service is a later
+    pass; connecting here records the user's chosen account and permission.
+    """
+    _check(request)
+    with _ACCOUNTS_LOCK:
+        return {"services": _accounts_hub().catalog()}
+
+
+@ultron_router.post("/v1/ultron/accounts/connect")
+def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str, Any]:
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        try:
+            hub.connect(req.service_id, req.account.strip(), req.permission)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Unknown service") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        log_action("accounts", "connect", {"service": req.service_id, "permission": req.permission}, "ok")
+        return {"services": hub.catalog()}
+
+
+@ultron_router.post("/v1/ultron/accounts/disconnect")
+def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[str, Any]:
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        hub.disconnect(req.service_id)
+        log_action("accounts", "disconnect", {"service": req.service_id}, "ok")
+        return {"services": hub.catalog()}
+
+
+@ultron_router.post("/v1/ultron/accounts/permission")
+def ultron_accounts_permission(req: _AccountPermission, request: Request) -> dict[str, Any]:
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        try:
+            hub.set_permission(req.service_id, req.permission)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Not connected") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        log_action("accounts", "permission", {"service": req.service_id, "permission": req.permission}, "ok")
+        return {"services": hub.catalog()}
+
+
 @ultron_router.post("/v1/ultron/pilot")
 def ultron_pilot(request: Request, on: bool) -> dict[str, Any]:
     """The HUD's Pilot button and the tray menu turn Pilot mode on or off."""
