@@ -35,12 +35,12 @@ def clean_pending():
     whatsapp_auth._CANCELLED.clear()
 
 
-def test_start_returns_qr_and_defaults_to_write():
+def test_start_returns_qr_and_defaults_to_ask():
     fake = FakeChannel()
     started = whatsapp_auth.start_whatsapp_link(channel_factory=lambda: fake)
     assert started["state"] == "waiting"
     assert started["qr_data_url"].startswith("data:image/png")
-    assert started["permission"] == "write"
+    assert started["permission"] == "ask"
 
 
 def test_status_connected_carries_phone_and_permission():

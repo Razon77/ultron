@@ -2835,7 +2835,7 @@ def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
 class _AccountConnect(BaseModel):
     service_id: str
     account: str = ""
-    permission: str = "write"
+    permission: str = "ask"
 
 
 class _AccountService(BaseModel):
@@ -2869,9 +2869,10 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
     """Account hub catalog: every service the user may connect, with state.
 
     Choices only, never secrets. Google connect runs the real OAuth consent
-    flow, GitHub connect runs the OAuth device flow, and WhatsApp connect
-    runs the QR linking flow (see the /accounts/github/* and
-    /accounts/whatsapp/* routes); other services still record the chosen
+    flow, GitHub connect runs the OAuth device flow, WhatsApp connect
+    runs the QR linking flow, and Telegram connect validates a BotFather
+    bot token (see the /accounts/github/*, /accounts/whatsapp/* and
+    /accounts/telegram/* routes); other services still record the chosen
     account and permission until their sign-in flows are wired.
     """
     _check(request)
@@ -2911,6 +2912,10 @@ def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str,
         # WhatsApp uses the QR endpoints below so the UI can show the code;
         # never record a WhatsApp choice without a real link.
         raise HTTPException(status_code=400, detail="Use WhatsApp QR linking to connect WhatsApp.")
+    if req.service_id == "telegram":
+        # Telegram uses the bot-token endpoint below so the token is
+        # validated with getMe first; never record a choice without it.
+        raise HTTPException(status_code=400, detail="Use Telegram bot linking to connect Telegram.")
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         try:
@@ -2942,6 +2947,11 @@ def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[s
         from ultron.connectors.whatsapp_auth import disconnect_whatsapp_account
 
         disconnect_whatsapp_account()
+    if req.service_id == "telegram":
+        # Delete the stored bot token too, not just the hub choice.
+        from ultron.connectors.telegram_auth import disconnect_telegram_account
+
+        disconnect_telegram_account()
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         hub.disconnect(req.service_id)
@@ -2966,7 +2976,7 @@ def ultron_accounts_permission(req: _AccountPermission, request: Request) -> dic
 
 
 class _GitHubStart(BaseModel):
-    permission: str = "write"
+    permission: str = "ask"
 
 
 class _GitHubPending(BaseModel):
@@ -3028,7 +3038,7 @@ def ultron_accounts_github_cancel(req: _GitHubPending, request: Request) -> dict
 
 
 class _WhatsAppStart(BaseModel):
-    permission: str = "write"
+    permission: str = "ask"
 
 
 class _WhatsAppPending(BaseModel):
@@ -3095,6 +3105,41 @@ def ultron_accounts_whatsapp_cancel(req: _WhatsAppPending, request: Request) -> 
     cancel_whatsapp_link(req.pending_id)
     with _ACCOUNTS_LOCK:
         return {"services": _accounts_hub().catalog()}
+
+
+class _TelegramConnect(BaseModel):
+    # The bot token travels once, from the password field to validation and
+    # the credential store. It is never logged, echoed, or put in accounts.json.
+    bot_token: str
+    permission: str = "ask"
+
+
+@ultron_router.post("/v1/ultron/accounts/telegram/connect")
+def ultron_accounts_telegram_connect(req: _TelegramConnect, request: Request) -> dict[str, Any]:
+    """Link a Telegram bot: validate the BotFather token, then record.
+
+    getMe runs outside the accounts lock; the hub choice is recorded only
+    after validation succeeds, so a bad token leaves Telegram disconnected.
+    """
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    if req.permission not in ("read", "ask", "write"):
+        raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+    from ultron.connectors.telegram_auth import TelegramAuthError, connect_telegram_account
+
+    try:
+        result = connect_telegram_account(req.bot_token, req.permission)
+    except TelegramAuthError as exc:
+        log_action("accounts", "connect", {"service": "telegram"}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        hub.connect("telegram", result["username"], result["permission"])
+        log_action(
+            "accounts", "connect",
+            {"service": "telegram", "permission": result["permission"]}, "ok",
+        )
+        return {"services": hub.catalog()}
 
 
 @ultron_router.post("/v1/ultron/pilot")

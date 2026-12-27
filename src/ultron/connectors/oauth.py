@@ -795,7 +795,7 @@ def google_account_email(tokens: Dict[str, Any]) -> str:
     return ""
 
 
-def connect_google_account(permission: str = "read") -> str:
+def connect_google_account(permission: str = "ask") -> str:
     """Run the real Google OAuth consent flow; return the account email.
 
     Reuses run_connector_oauth, so tokens land in the existing connector

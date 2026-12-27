@@ -13,7 +13,8 @@ Disconnecting logs the linked device out and deletes that directory.
 Permission meaning for WhatsApp:
 - "read": receive/read messages only; sending is refused in-app.
 - "ask": sending needs the user's approval first (enforced in the channel).
-- "write": send freely. This is the default for new connections.
+- "write": send freely.
+New connections default to "ask".
 WhatsApp itself grants a linked device full send/receive access; the levels
 above are enforced inside this app, not by WhatsApp.
 """
@@ -72,7 +73,7 @@ def _setup_error(detail: str) -> WhatsAppAuthError:
 
 
 def start_whatsapp_link(
-    permission: str = "write",
+    permission: str = "ask",
     *,
     channel_factory: Callable[[], Any] = _new_channel,
     sleep: Callable[[float], None] = time.sleep,
@@ -152,7 +153,7 @@ def whatsapp_link_status(pending_id: str) -> Dict[str, Any]:
     if cancelled:
         return {
             "pending_id": pending_id, "state": "error", "qr_data_url": "",
-            "phone": "", "permission": "write",
+            "phone": "", "permission": "ask",
             "error": "WhatsApp linking was cancelled.", "expires_in": 0,
         }
     payload = _status_payload(pending_id)

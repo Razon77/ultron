@@ -111,7 +111,7 @@ def _post_json(url: str, payload: Dict[str, str]) -> Dict[str, Any]:
     return resp.json()
 
 
-def start_github_sign_in(permission: str = "write") -> Dict[str, Any]:
+def start_github_sign_in(permission: str = "ask") -> Dict[str, Any]:
     """Begin device flow; return what the UI shows the user.
 
     The device_code stays server-side; the UI gets only the user code and

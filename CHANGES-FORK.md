@@ -66,3 +66,27 @@ fork are documented here, as the license requires.
   WhatsApp is hub-managed. WhatsApp itself grants a linked device full
   send/receive access, so these levels are enforced inside this app, not
   by WhatsApp.
+- Wired real Telegram bot linking into the account hub
+  (`src/ultron/connectors/telegram_auth.py`, route
+  `/v1/ultron/accounts/telegram/connect`, Accounts UI password field with
+  BotFather instructions): the user pastes a @BotFather bot token, the
+  server validates it with Telegram getMe, and only then stores it in the
+  existing credential store (credentials.toml, TELEGRAM_BOT_TOKEN, the key
+  the Telegram channel already reads) and records the bot username in the
+  hub. An invalid token leaves Telegram disconnected with a clear bilingual
+  error; the token never enters accounts.json, the UI again, or logs
+  (error paths avoid echoing the token-bearing URL). Disconnecting deletes
+  the stored credential; a token the user placed in config.toml or the
+  environment themselves is not touched. Permission mapping, enforced
+  in-app at the send boundary (Telegram channel send and the reminder
+  notifier): "read" never sends, "ask" sends only with approval
+  (metadata approved=True), "write" sends freely. Telegram gives a bot
+  token full send/receive for that bot, so levels are enforced inside
+  this app, not by Telegram; this links a bot, not a personal account —
+  the bot only sees chats started with it or groups it joins.
+- Changed the default permission for new account connections from "write"
+  to "ask" (Saif's choice: read freely, write only after his approval),
+  across the account hub, the accounts API request defaults, Google /
+  GitHub / WhatsApp / Telegram connect flows, and the Accounts UI
+  selectors. Each account can still be raised to "write" or lowered to
+  "read" at any time. This supersedes the earlier "write" default note.

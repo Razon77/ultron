@@ -300,6 +300,12 @@ def _telegram(text: str) -> None:
         chats = ""
     if not token:
         return
+    from ultron.connectors.telegram_auth import telegram_send_allowed
+
+    if not telegram_send_allowed():
+        # Hub permission is read/ask: reminders do not send without approval.
+        logger.warning("Telegram notify skipped: permission is not write")
+        return
     for chat in filter(None, (c.strip() for c in chats.split(","))):
         try:
             httpx.post(

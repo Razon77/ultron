@@ -6,8 +6,10 @@ import { hub } from '../lib/phone';
 // what permission. Google connect opens the real Google sign-in in the
 // browser; GitHub connect uses the OAuth device flow (a code to approve on
 // github.com, no client secret); WhatsApp connect shows a QR code to scan
-// with the phone; other services record the choice until their sign-in is
-// wired. No password or key is ever typed into this page.
+// with the phone; Telegram connect takes a BotFather bot token in a
+// password field, validated server-side and never shown again; other
+// services record the choice until their sign-in is wired. New connections
+// default to "ask" (read freely, write only after approval).
 
 type Permission = 'off' | 'read' | 'ask' | 'write';
 
@@ -61,10 +63,12 @@ export function AccountsSettings() {
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [ghPermission, setGhPermission] = useState<Exclude<Permission, 'off'>>('write');
+  const [ghPermission, setGhPermission] = useState<Exclude<Permission, 'off'>>('ask');
   const [ghPending, setGhPending] = useState<GitHubPending | null>(null);
-  const [waPermission, setWaPermission] = useState<Exclude<Permission, 'off'>>('write');
+  const [waPermission, setWaPermission] = useState<Exclude<Permission, 'off'>>('ask');
   const [waPending, setWaPending] = useState<WhatsAppPending | null>(null);
+  const [tgPermission, setTgPermission] = useState<Exclude<Permission, 'off'>>('ask');
+  const [tgToken, setTgToken] = useState('');
 
   const connectGitHub = useCallback(async () => {
     try {
@@ -142,6 +146,29 @@ export function AccountsSettings() {
     }
   }, [waPending]);
 
+  const connectTelegram = useCallback(async () => {
+    const token = tgToken.trim();
+    if (!token) {
+      setError('Paste the bot token from @BotFather first. (الصق توكن البوت من BotFather أول.)');
+      return;
+    }
+    setTgToken(''); // never keep or show the token after submit
+    try {
+      setError('');
+      setBusy('telegram');
+      setServices(
+        await call('/v1/ultron/accounts/telegram/connect', {
+          bot_token: token,
+          permission: tgPermission,
+        }),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Telegram linking did not complete.');
+    } finally {
+      setBusy('');
+    }
+  }, [tgToken, tgPermission]);
+
   const run = useCallback(async (path: string, body?: unknown, busyId = '') => {
     try {
       setError('');
@@ -162,9 +189,10 @@ export function AccountsSettings() {
     <fieldset>
       <legend>Accounts (الحسابات)</legend>
       <p className="jv-hint">
-        Connect only the accounts you choose, at the permission you choose. Google and GitHub open
-        their real sign-in in your browser (read-only scopes at Read only), and WhatsApp shows a
-        QR code to scan with your phone; no password is typed on this page.
+        Connect only the accounts you choose, at the permission you choose. New connections start
+        at Ask first (اسألني أول): read freely, write only after your approval. Google and GitHub
+        open their real sign-in in your browser, WhatsApp shows a QR code to scan with your
+        phone, and Telegram takes a BotFather bot token.
       </p>
       {error && <p className="jv-hint">{error}</p>}
       {services === null && !error && <p className="jv-hint">Loading accounts…</p>}
@@ -210,7 +238,7 @@ export function AccountsSettings() {
                 onClick={() =>
                   void run(
                     '/v1/ultron/accounts/connect',
-                    { service_id: 'google', account: '', permission: 'write' },
+                    { service_id: 'google', account: '', permission: 'ask' },
                     'google',
                   )
                 }
@@ -219,7 +247,7 @@ export function AccountsSettings() {
                   ? 'Waiting for Google sign-in… (في انتظار تسجيل الدخول)'
                   : 'Sign in with Google (سجّل دخول Google)'}
               </button>
-              <span className="jv-hint">Starts with read and write; lower the permission after connecting if you want.</span>
+              <span className="jv-hint">Starts at Ask first: reads freely, writes only after your approval. Change it any time after connecting.</span>
             </div>
           ) : s.id === 'github' ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -305,6 +333,50 @@ export function AccountsSettings() {
                 </span>
               )}
             </div>
+          ) : s.id === 'telegram' ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                aria-label="Permission for Telegram"
+                value={tgPermission}
+                disabled={busy === 'telegram'}
+                onChange={(e) => setTgPermission(e.target.value as Exclude<Permission, 'off'>)}
+              >
+                {(Object.keys(PERMISSION_LABELS) as Exclude<Permission, 'off'>[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PERMISSION_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Telegram bot token"
+                type="password"
+                autoComplete="off"
+                placeholder="Bot token (توكن البوت)"
+                value={tgToken}
+                disabled={busy === 'telegram'}
+                onChange={(e) => setTgToken(e.target.value)}
+              />
+              <button
+                className="jv-reset"
+                disabled={busy === 'telegram'}
+                onClick={() => void connectTelegram()}
+              >
+                {busy === 'telegram'
+                  ? 'Checking bot token… (بنتحقق من التوكن)'
+                  : 'Link Telegram bot (اربط بوت تيليجرام)'}
+              </button>
+              <span className="jv-hint">
+                Create a bot with{' '}
+                <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">
+                  @BotFather
+                </a>{' '}
+                (/newbot), copy its token, and paste it here. It is checked with Telegram, stored
+                on this PC only, and never shown again. This links a bot, not your personal
+                account. (اعمل بوت من BotFather بأمر /newbot وانسخ التوكن والصقو هنا؛ بيتحقق
+                منو وبيتحفظ في الجهاز ده بس وما بيظهر تاني. ده ربط بوت، ما حسابك الشخصي.)
+                Read only never sends; Ask first needs your approval to send.
+              </span>
+            </div>
           ) : (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
@@ -319,7 +391,7 @@ export function AccountsSettings() {
                   void run('/v1/ultron/accounts/connect', {
                     service_id: s.id,
                     account: (labels[s.id] ?? '').trim(),
-                    permission: 'write',
+                    permission: 'ask',
                   })
                 }
               >

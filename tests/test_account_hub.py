@@ -39,9 +39,12 @@ def test_unknown_service_and_bad_permission_rejected(tmp_path):
         hub.connect("google", "saif", "everything")
 
 
-def test_new_connections_default_to_write(tmp_path):
+def test_new_connections_default_to_ask(tmp_path):
     hub = AccountHub.load(tmp_path / "accounts.json")
     hub.connect("github", "saif")
-    assert hub.can("github", "read") and hub.can("github", "write")
+    assert hub.can("github", "read") and not hub.can("github", "write")
+    assert hub.needs_approval("github", "write")
+    hub.set_permission("github", "write")
+    assert hub.can("github", "write")
     hub.set_permission("github", "read")
     assert hub.can("github", "read") and not hub.can("github", "write")
