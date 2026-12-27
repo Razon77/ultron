@@ -32,7 +32,7 @@ class Service:
 CATALOG: tuple[Service, ...] = (
     Service("google", "Google (Gmail, Calendar, Drive, Contacts, Tasks)", "oauth",
             ("mail", "calendar", "files", "contacts", "tasks"), "ultron.connectors.google_auth"),
-    Service("outlook", "Outlook / Microsoft 365", "oauth",
+    Service("outlook", "Outlook / Microsoft 365", "app_password",
             ("mail", "calendar"), "ultron.connectors.outlook"),
     Service("github", "GitHub", "oauth",
             ("repos", "issues", "pull_requests", "notifications"), "ultron.connectors.github_notifications"),

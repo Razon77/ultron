@@ -120,6 +120,23 @@ OAUTH_PROVIDERS: Dict[str, OAuthProvider] = {
         connector_ids=("strava",),
         credential_files=("strava.json",),
     ),
+    "dropbox": OAuthProvider(
+        name="dropbox",
+        display_name="Dropbox",
+        auth_endpoint="https://www.dropbox.com/oauth2/authorize",
+        token_endpoint="https://api.dropboxapi.com/oauth2/token",
+        scopes=[
+            "account_info.read",
+            "files.metadata.read",
+            "files.content.read",
+        ],
+        setup_url="https://www.dropbox.com/developers/apps",
+        setup_hint=("Create an app, add redirect URI: "
+                    "http://127.0.0.1:8789/callback"),
+        extra_auth_params={"token_access_type": "offline"},
+        connector_ids=("dropbox",),
+        credential_files=("dropbox.json",),
+    ),
     "spotify": OAuthProvider(
         name="spotify",
         display_name="Spotify",

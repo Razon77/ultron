@@ -2874,8 +2874,12 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
     bot token, and Slack/Discord/Notion validate a pasted token (see the
     /accounts/github/*, /accounts/whatsapp/*, /accounts/telegram/*,
     /accounts/slack/*, /accounts/discord/* and /accounts/notion/*
-    routes); other services still record the chosen account and
-    permission until their sign-in flows are wired.
+    routes); Outlook validates an IMAP app password, Dropbox and
+    Spotify run their OAuth consent flows, and Obsidian validates a
+    local vault path (see the /accounts/outlook/*, /accounts/dropbox/*,
+    /accounts/spotify/* and /accounts/obsidian/* routes). Every catalog
+    service now has a real linking path; the generic connect route
+    refuses all of them except Google's consent flow above.
     """
     _check(request)
     with _ACCOUNTS_LOCK:
@@ -2924,6 +2928,14 @@ def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str,
         raise HTTPException(
             status_code=400,
             detail=f"Use {req.service_id} token linking to connect {req.service_id}.",
+        )
+    if req.service_id in ("outlook", "dropbox", "spotify", "obsidian"):
+        # These use their own endpoints below so the account is really
+        # validated (IMAP login / OAuth consent / vault path) first;
+        # never record a choice without it.
+        raise HTTPException(
+            status_code=400,
+            detail=f"Use {req.service_id} linking to connect {req.service_id}.",
         )
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
@@ -2976,6 +2988,26 @@ def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[s
         from ultron.connectors.notion_auth import disconnect_notion_account
 
         disconnect_notion_account()
+    if req.service_id == "outlook":
+        # Delete the stored app-password credentials too.
+        from ultron.connectors.outlook_auth import disconnect_outlook_account
+
+        disconnect_outlook_account()
+    if req.service_id == "dropbox":
+        # Delete the stored Dropbox tokens too.
+        from ultron.connectors.dropbox_auth import disconnect_dropbox_account
+
+        disconnect_dropbox_account()
+    if req.service_id == "spotify":
+        # Delete the stored Spotify tokens too.
+        from ultron.connectors.spotify_auth import disconnect_spotify_account
+
+        disconnect_spotify_account()
+    if req.service_id == "obsidian":
+        # Delete the stored vault-path config; never touch the vault.
+        from ultron.connectors.obsidian_auth import disconnect_obsidian_account
+
+        disconnect_obsidian_account()
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         hub.disconnect(req.service_id)
@@ -3231,6 +3263,119 @@ def ultron_accounts_notion_connect(req: _TokenConnect, request: Request) -> dict
     _check(request, json_body=True)
     _accounts_write_guard()
     return _token_connect("notion", req)
+
+
+class _OutlookConnect(BaseModel):
+    email: str
+    # The app password travels once, from the password field to IMAP
+    # validation and the credential store. Never logged or echoed.
+    app_password: str
+    permission: str = "ask"
+
+
+@ultron_router.post("/v1/ultron/accounts/outlook/connect")
+def ultron_accounts_outlook_connect(req: _OutlookConnect, request: Request) -> dict[str, Any]:
+    """Link Outlook: validate IMAP login with an app password, then record."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    if req.permission not in ("read", "ask", "write"):
+        raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+    from ultron.connectors.outlook_auth import OutlookAuthError, connect_outlook_account
+
+    try:
+        result = connect_outlook_account(req.email, req.app_password, req.permission)
+    except OutlookAuthError as exc:
+        log_action("accounts", "connect", {"service": "outlook"}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        hub.connect("outlook", result["account"], result["permission"])
+        log_action(
+            "accounts", "connect",
+            {"service": "outlook", "permission": result["permission"]}, "ok",
+        )
+        return {"services": hub.catalog()}
+
+
+class _OAuthConnect(BaseModel):
+    permission: str = "ask"
+
+
+def _oauth_connect(service_id: str, req: _OAuthConnect) -> dict[str, Any]:
+    """Run a service OAuth consent flow, validate, then record the choice.
+
+    Consent blocks until the user approves, denies, or it times out, so
+    it runs outside the accounts lock; the choice is recorded only after
+    validation succeeds.
+    """
+    if req.permission not in ("read", "ask", "write"):
+        raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+    if service_id == "dropbox":
+        from ultron.connectors.dropbox_auth import DropboxAuthError, connect_dropbox_account
+
+        connect, error = connect_dropbox_account, DropboxAuthError
+    else:
+        from ultron.connectors.spotify_auth import SpotifyAuthError, connect_spotify_account
+
+        connect, error = connect_spotify_account, SpotifyAuthError
+    try:
+        result = connect(req.permission)
+    except error as exc:
+        log_action("accounts", "connect", {"service": service_id}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        hub.connect(service_id, result["account"], result["permission"])
+        log_action(
+            "accounts", "connect",
+            {"service": service_id, "permission": result["permission"]}, "ok",
+        )
+        return {"services": hub.catalog()}
+
+
+@ultron_router.post("/v1/ultron/accounts/dropbox/connect")
+def ultron_accounts_dropbox_connect(req: _OAuthConnect, request: Request) -> dict[str, Any]:
+    """Link Dropbox: OAuth consent, validate the account, then record."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    return _oauth_connect("dropbox", req)
+
+
+@ultron_router.post("/v1/ultron/accounts/spotify/connect")
+def ultron_accounts_spotify_connect(req: _OAuthConnect, request: Request) -> dict[str, Any]:
+    """Link Spotify: OAuth consent, validate the account, then record."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    return _oauth_connect("spotify", req)
+
+
+class _ObsidianConnect(BaseModel):
+    vault_path: str
+    permission: str = "ask"
+
+
+@ultron_router.post("/v1/ultron/accounts/obsidian/connect")
+def ultron_accounts_obsidian_connect(req: _ObsidianConnect, request: Request) -> dict[str, Any]:
+    """Link Obsidian: validate the local vault folder, then record."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    if req.permission not in ("read", "ask", "write"):
+        raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+    from ultron.connectors.obsidian_auth import ObsidianAuthError, connect_obsidian_account
+
+    try:
+        result = connect_obsidian_account(req.vault_path, req.permission)
+    except ObsidianAuthError as exc:
+        log_action("accounts", "connect", {"service": "obsidian"}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    with _ACCOUNTS_LOCK:
+        hub = _accounts_hub()
+        hub.connect("obsidian", result["account"], result["permission"])
+        log_action(
+            "accounts", "connect",
+            {"service": "obsidian", "permission": result["permission"]}, "ok",
+        )
+        return {"services": hub.catalog()}
 
 
 @ultron_router.post("/v1/ultron/pilot")

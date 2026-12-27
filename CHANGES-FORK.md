@@ -111,3 +111,37 @@ fork are documented here, as the license requires.
   so notion_write_allowed() is the gate any future Notion write must
   pass. Service-side scopes/capabilities on the app/integration also
   limit what each token can do.
+- Wired real Outlook, Dropbox, Spotify and Obsidian linking into the
+  account hub (`src/ultron/connectors/outlook_auth.py`, `dropbox_auth.py`,
+  `spotify_auth.py`, `obsidian_auth.py`, routes
+  `/v1/ultron/accounts/{outlook,dropbox,spotify,obsidian}/connect`,
+  Accounts UI panels with bilingual setup instructions). **Every
+  catalog service now has a real linking path**, and the generic
+  connect route refuses all of them except Google's consent flow.
+  Outlook: email + Microsoft app password validated with a real IMAP
+  LOGIN + read-only INBOX select before anything is recorded, stored
+  in connectors/outlook.json; some Microsoft 365 work/school accounts
+  block app passwords (basic IMAP auth is being retired), and the
+  error says so. Dropbox: OAuth via the shared connector flow (new
+  provider entry in oauth.py; one-time app setup at
+  dropbox.com/developers/apps with redirect URI
+  http://127.0.0.1:8789/callback and OPENJARVIS_DROPBOX_CLIENT_ID /
+  _SECRET), account validated with users/get_current_account after
+  consent, tokens deleted if validation fails; "read" requests only
+  read scopes, "ask"/"write" add files write scopes. Spotify: same
+  pattern reusing the existing provider (redirect URI
+  http://127.0.0.1:8888/callback, OPENJARVIS_SPOTIFY_CLIENT_ID /
+  _SECRET), validated with GET /v1/me; "read" is
+  user-read-recently-played only, "ask"/"write" add playback/playlist
+  modify scopes. Changing permission after connecting does not change
+  granted OAuth scopes; disconnect and reconnect. Obsidian: local
+  vault path validated (folder exists and has .obsidian or Markdown
+  notes) before recording, path stored in connectors/obsidian.json,
+  hub shows vault name and note count. Disconnecting deletes the
+  stored secrets/config for each service (Obsidian's vault itself is
+  never touched). Permission mapping: Outlook/Obsidian/Spotify
+  connectors are read-only today, so their *_write_allowed() gates are
+  the boundary any future write must pass ("read" never writes, "ask"
+  — the default — needs approval, "write" free); Dropbox writes are
+  additionally limited by the granted scopes. Secrets never enter
+  accounts.json, the UI again, or logs.

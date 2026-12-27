@@ -8,8 +8,10 @@ import { hub } from '../lib/phone';
 // github.com, no client secret); WhatsApp connect shows a QR code to scan
 // with the phone; Telegram connect takes a BotFather bot token in a
 // password field, validated server-side and never shown again; Slack,
-// Discord and Notion do the same with an app/bot/integration token; other
-// services record the choice until their sign-in is wired. New connections
+// Discord and Notion do the same with an app/bot/integration token;
+// Outlook validates an IMAP app password, Dropbox and Spotify open
+// their real OAuth sign-in, and Obsidian validates a local vault path.
+// Every catalog service has a real linking path. New connections
 // default to "ask" (read freely, write only after approval).
 
 type Permission = 'off' | 'read' | 'ask' | 'write';
@@ -61,7 +63,6 @@ async function callRaw(path: string, body: unknown): Promise<Record<string, unkn
 
 export function AccountsSettings() {
   const [services, setServices] = useState<Service[] | null>(null);
-  const [labels, setLabels] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [ghPermission, setGhPermission] = useState<Exclude<Permission, 'off'>>('ask');
@@ -72,6 +73,9 @@ export function AccountsSettings() {
   const [tgToken, setTgToken] = useState('');
   const [tokenPerms, setTokenPerms] = useState<Record<string, Exclude<Permission, 'off'>>>({});
   const [tokens, setTokens] = useState<Record<string, string>>({});
+  const [outlookEmail, setOutlookEmail] = useState('');
+  const [outlookPassword, setOutlookPassword] = useState('');
+  const [vaultPath, setVaultPath] = useState('');
 
   const connectGitHub = useCallback(async () => {
     try {
@@ -198,6 +202,72 @@ export function AccountsSettings() {
     [tokens, tokenPerms],
   );
 
+  const connectOutlook = useCallback(async () => {
+    const email = outlookEmail.trim();
+    const password = outlookPassword.trim();
+    if (!email || !password) {
+      setError('Enter the Outlook email and app password first. (دخّل الإيميل وكلمة مرور التطبيق أول.)');
+      return;
+    }
+    setOutlookPassword(''); // never keep or show it after submit
+    try {
+      setError('');
+      setBusy('outlook');
+      setServices(
+        await call('/v1/ultron/accounts/outlook/connect', {
+          email,
+          app_password: password,
+          permission: tokenPerms['outlook'] ?? 'ask',
+        }),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Outlook linking did not complete.');
+    } finally {
+      setBusy('');
+    }
+  }, [outlookEmail, outlookPassword, tokenPerms]);
+
+  const connectOAuth = useCallback(
+    async (serviceId: string, label: string) => {
+      try {
+        setError('');
+        setBusy(serviceId);
+        setServices(
+          await call(`/v1/ultron/accounts/${serviceId}/connect`, {
+            permission: tokenPerms[serviceId] ?? 'ask',
+          }),
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : `${label} sign-in did not complete.`);
+      } finally {
+        setBusy('');
+      }
+    },
+    [tokenPerms],
+  );
+
+  const connectObsidian = useCallback(async () => {
+    const path = vaultPath.trim();
+    if (!path) {
+      setError('Paste the vault folder path first. (الصق مسار مجلد الخزنة أول.)');
+      return;
+    }
+    try {
+      setError('');
+      setBusy('obsidian');
+      setServices(
+        await call('/v1/ultron/accounts/obsidian/connect', {
+          vault_path: path,
+          permission: tokenPerms['obsidian'] ?? 'ask',
+        }),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Obsidian linking did not complete.');
+    } finally {
+      setBusy('');
+    }
+  }, [vaultPath, tokenPerms]);
+
   const run = useCallback(async (path: string, body?: unknown, busyId = '') => {
     try {
       setError('');
@@ -221,8 +291,9 @@ export function AccountsSettings() {
         Connect only the accounts you choose, at the permission you choose. New connections start
         at Ask first (اسألني أول): read freely, write only after your approval. Google and GitHub
         open their real sign-in in your browser, WhatsApp shows a QR code to scan with your
-        phone, Telegram takes a BotFather bot token, and Slack, Discord and Notion take an
-        app token pasted here and checked with the service.
+        phone, Telegram takes a BotFather bot token, Slack, Discord and Notion take an
+        app token pasted here and checked with the service, Outlook takes an app password,
+        Dropbox and Spotify open their sign-in, and Obsidian takes your local vault path.
       </p>
       {error && <p className="jv-hint">{error}</p>}
       {services === null && !error && <p className="jv-hint">Loading accounts…</p>}
@@ -485,26 +556,156 @@ export function AccountsSettings() {
                 again. Read only never writes; Ask first needs your approval to write.
               </span>
             </div>
-          ) : (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          ) : s.id === 'outlook' ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                aria-label="Permission for Outlook"
+                value={tokenPerms['outlook'] ?? 'ask'}
+                disabled={busy === 'outlook'}
+                onChange={(e) =>
+                  setTokenPerms((m) => ({ ...m, outlook: e.target.value as Exclude<Permission, 'off'> }))
+                }
+              >
+                {(Object.keys(PERMISSION_LABELS) as Exclude<Permission, 'off'>[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PERMISSION_LABELS[p]}
+                  </option>
+                ))}
+              </select>
               <input
-                aria-label={`Account for ${s.name}`}
-                placeholder="Account (email or username)"
-                value={labels[s.id] ?? ''}
-                onChange={(e) => setLabels((m) => ({ ...m, [s.id]: e.target.value }))}
+                aria-label="Outlook email"
+                type="email"
+                autoComplete="off"
+                placeholder="Email (الإيميل)"
+                value={outlookEmail}
+                disabled={busy === 'outlook'}
+                onChange={(e) => setOutlookEmail(e.target.value)}
+              />
+              <input
+                aria-label="Outlook app password"
+                type="password"
+                autoComplete="off"
+                placeholder="App password (كلمة مرور التطبيق)"
+                value={outlookPassword}
+                disabled={busy === 'outlook'}
+                onChange={(e) => setOutlookPassword(e.target.value)}
               />
               <button
                 className="jv-reset"
-                onClick={() =>
-                  void run('/v1/ultron/accounts/connect', {
-                    service_id: s.id,
-                    account: (labels[s.id] ?? '').trim(),
-                    permission: 'ask',
-                  })
+                disabled={busy === 'outlook'}
+                onClick={() => void connectOutlook()}
+              >
+                {busy === 'outlook'
+                  ? 'Checking Outlook sign-in… (بنتحقق من الدخول)'
+                  : 'Link Outlook (اربط Outlook)'}
+              </button>
+              <span className="jv-hint">
+                Turn on 2FA, create an app password at{' '}
+                <a href="https://account.microsoft.com/security" target="_blank" rel="noreferrer">
+                  account.microsoft.com/security
+                </a>
+                , and paste it here with your email. It is checked with a real IMAP login,
+                stored on this PC only, and never shown again. Some Microsoft 365 work/school
+                accounts block app passwords. (فعّل التحقق بخطوتين واعمل كلمة مرور تطبيق
+                والصقها هنا مع إيميلك؛ بتتحقق بدخول IMAP حقيقي وبتتحفظ في الجهاز ده بس.
+                بعض حسابات الشغل بتمنع كلمات مرور التطبيقات.) Read only never writes; Ask
+                first needs your approval to write.
+              </span>
+            </div>
+          ) : s.id === 'dropbox' || s.id === 'spotify' ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                aria-label={`Permission for ${s.name}`}
+                value={tokenPerms[s.id] ?? 'ask'}
+                disabled={busy === s.id}
+                onChange={(e) =>
+                  setTokenPerms((m) => ({ ...m, [s.id]: e.target.value as Exclude<Permission, 'off'> }))
                 }
               >
-                Connect (اربط)
+                {(Object.keys(PERMISSION_LABELS) as Exclude<Permission, 'off'>[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PERMISSION_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="jv-reset"
+                disabled={busy === s.id}
+                onClick={() => void connectOAuth(s.id, s.name)}
+              >
+                {busy === s.id
+                  ? `Waiting for ${s.name} sign-in… (في انتظار تسجيل الدخول)`
+                  : `Sign in with ${s.name} (سجّل دخول ${s.name})`}
               </button>
+              <span className="jv-hint">
+                {s.id === 'dropbox' ? (
+                  <>
+                    Opens Dropbox sign-in in your browser. First time only: create an app at{' '}
+                    <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">
+                      dropbox.com/developers/apps
+                    </a>
+                    , add redirect URI http://127.0.0.1:8789/callback, and set
+                    OPENJARVIS_DROPBOX_CLIENT_ID / OPENJARVIS_DROPBOX_CLIENT_SECRET. (بيفتح
+                    تسجيل دخول Dropbox في المتصفح؛ أول مرة بس اعمل تطبيق وضيف رابط الرجوع
+                    واضبط المفاتيح.){' '}
+                  </>
+                ) : (
+                  <>
+                    Opens Spotify sign-in in your browser. First time only: create an app at{' '}
+                    <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
+                      developer.spotify.com/dashboard
+                    </a>
+                    , add redirect URI http://127.0.0.1:8888/callback, and set
+                    OPENJARVIS_SPOTIFY_CLIENT_ID / OPENJARVIS_SPOTIFY_CLIENT_SECRET. (بيفتح
+                    تسجيل دخول Spotify في المتصفح؛ أول مرة بس اعمل تطبيق وضيف رابط الرجوع
+                    واضبط المفاتيح.){' '}
+                  </>
+                )}
+                Read only requests read scopes from the service itself; reconnect to change
+                scopes. Ask first needs your approval to write.
+              </span>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                aria-label="Permission for Obsidian"
+                value={tokenPerms['obsidian'] ?? 'ask'}
+                disabled={busy === 'obsidian'}
+                onChange={(e) =>
+                  setTokenPerms((m) => ({ ...m, obsidian: e.target.value as Exclude<Permission, 'off'> }))
+                }
+              >
+                {(Object.keys(PERMISSION_LABELS) as Exclude<Permission, 'off'>[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PERMISSION_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Obsidian vault path"
+                autoComplete="off"
+                placeholder="Vault folder path (مسار مجلد الخزنة)"
+                value={vaultPath}
+                disabled={busy === 'obsidian'}
+                onChange={(e) => setVaultPath(e.target.value)}
+                style={{ minWidth: 260 }}
+              />
+              <button
+                className="jv-reset"
+                disabled={busy === 'obsidian'}
+                onClick={() => void connectObsidian()}
+              >
+                {busy === 'obsidian'
+                  ? 'Checking vault… (بنتحقق من الخزنة)'
+                  : 'Link Obsidian vault (اربط خزنة Obsidian)'}
+              </button>
+              <span className="jv-hint">
+                Paste the vault root folder path on this PC (Obsidian shows it in the vault
+                switcher). The folder is checked here and only its path is stored; your notes
+                stay where they are. (الصق مسار مجلد الخزنة الأساسي في الجهاز ده؛ بيتحقق منو
+                وبيتحفظ المسار بس، وملاحظاتك بتفضل مكانها.) Read only never writes; Ask
+                first needs your approval to write.
+              </span>
             </div>
           )}
         </div>
