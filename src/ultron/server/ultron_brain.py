@@ -2869,8 +2869,9 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
     """Account hub catalog: every service the user may connect, with state.
 
     Choices only, never secrets. Google connect runs the real OAuth consent
-    flow and GitHub connect runs the OAuth device flow (see the
-    /accounts/github/* routes); other services still record the chosen
+    flow, GitHub connect runs the OAuth device flow, and WhatsApp connect
+    runs the QR linking flow (see the /accounts/github/* and
+    /accounts/whatsapp/* routes); other services still record the chosen
     account and permission until their sign-in flows are wired.
     """
     _check(request)
@@ -2906,6 +2907,10 @@ def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str,
         # GitHub uses the device-flow endpoints below so the UI can show
         # the user code; never record a GitHub choice without real sign-in.
         raise HTTPException(status_code=400, detail="Use GitHub sign-in to connect GitHub.")
+    if req.service_id == "whatsapp":
+        # WhatsApp uses the QR endpoints below so the UI can show the code;
+        # never record a WhatsApp choice without a real link.
+        raise HTTPException(status_code=400, detail="Use WhatsApp QR linking to connect WhatsApp.")
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         try:
@@ -2932,6 +2937,11 @@ def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[s
         from ultron.connectors.github_auth import disconnect_github_account
 
         disconnect_github_account()
+    if req.service_id == "whatsapp":
+        # Log the linked device out and delete the stored session too.
+        from ultron.connectors.whatsapp_auth import disconnect_whatsapp_account
+
+        disconnect_whatsapp_account()
     with _ACCOUNTS_LOCK:
         hub = _accounts_hub()
         hub.disconnect(req.service_id)
@@ -3013,6 +3023,76 @@ def ultron_accounts_github_cancel(req: _GitHubPending, request: Request) -> dict
     from ultron.connectors.github_auth import cancel_github_sign_in
 
     cancel_github_sign_in(req.pending_id)
+    with _ACCOUNTS_LOCK:
+        return {"services": _accounts_hub().catalog()}
+
+
+class _WhatsAppStart(BaseModel):
+    permission: str = "write"
+
+
+class _WhatsAppPending(BaseModel):
+    pending_id: str
+
+
+@ultron_router.post("/v1/ultron/accounts/whatsapp/start")
+def ultron_accounts_whatsapp_start(req: _WhatsAppStart, request: Request) -> dict[str, Any]:
+    """Begin WhatsApp QR linking; returns the QR image the UI shows."""
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    if req.permission not in ("read", "ask", "write"):
+        raise HTTPException(status_code=422, detail="permission must be read, ask or write")
+    from ultron.connectors.whatsapp_auth import WhatsAppAuthError, start_whatsapp_link
+
+    try:
+        return start_whatsapp_link(req.permission)
+    except WhatsAppAuthError as exc:
+        log_action("accounts", "connect", {"service": "whatsapp"}, "failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@ultron_router.post("/v1/ultron/accounts/whatsapp/status")
+def ultron_accounts_whatsapp_status(req: _WhatsAppPending, request: Request) -> dict[str, Any]:
+    """Poll a QR linking attempt; records the hub choice once linked.
+
+    The QR rotates, so the UI polls and swaps in the fresh image. Timeout,
+    bridge error or cancel leaves WhatsApp disconnected.
+    """
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    from ultron.connectors.whatsapp_auth import (
+        WhatsAppAuthError,
+        finish_whatsapp_link,
+        whatsapp_link_status,
+    )
+
+    try:
+        payload = whatsapp_link_status(req.pending_id)
+    except WhatsAppAuthError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload["state"] == "connected":
+        with _ACCOUNTS_LOCK:
+            hub = _accounts_hub()
+            hub.connect("whatsapp", payload.get("phone", ""), payload["permission"])
+            services = hub.catalog()
+        finish_whatsapp_link(req.pending_id)
+        log_action(
+            "accounts", "connect",
+            {"service": "whatsapp", "permission": payload["permission"]}, "ok",
+        )
+        return {**payload, "services": services}
+    if payload["state"] in ("expired", "error"):
+        log_action("accounts", "connect", {"service": "whatsapp"}, "failed")
+    return payload
+
+
+@ultron_router.post("/v1/ultron/accounts/whatsapp/cancel")
+def ultron_accounts_whatsapp_cancel(req: _WhatsAppPending, request: Request) -> dict[str, Any]:
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    from ultron.connectors.whatsapp_auth import cancel_whatsapp_link
+
+    cancel_whatsapp_link(req.pending_id)
     with _ACCOUNTS_LOCK:
         return {"services": _accounts_hub().catalog()}
 

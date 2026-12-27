@@ -49,3 +49,20 @@ fork are documented here, as the license requires.
   choice) in the account hub, the API, and the Accounts UI selectors
   (Google, GitHub, and generic services); each account's permission can
   still be lowered to "ask" or "read" at any time.
+- Wired real WhatsApp linking into the account hub via the existing Baileys
+  QR flow (`src/ultron/connectors/whatsapp_auth.py`, routes
+  `/v1/ultron/accounts/whatsapp/start|status|cancel`, Accounts UI shows the
+  QR image and polls for the rotated code): connecting starts the Node
+  bridge, the user scans the QR with WhatsApp on their phone, and the hub
+  records the linked phone number only after the link succeeds; timeout
+  (180s), cancel or bridge failure leaves WhatsApp disconnected with a clear
+  error, including a Node.js 22+ setup message when Node/npm is missing.
+  The bridge now emits a PNG QR data URL and the linked phone number, and
+  compiles itself on first use on a fresh clone. Disconnecting logs the
+  linked device out and deletes the stored session directory; session
+  credentials never enter accounts.json or logs. Permission mapping:
+  "read" never sends, "ask" sends only with in-app approval, "write"
+  (the default) sends freely — enforced in the Baileys channel when
+  WhatsApp is hub-managed. WhatsApp itself grants a linked device full
+  send/receive access, so these levels are enforced inside this app, not
+  by WhatsApp.

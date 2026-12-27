@@ -5,8 +5,9 @@ import { hub } from '../lib/phone';
 // Account hub: the user chooses which accounts Ultron is connected to and at
 // what permission. Google connect opens the real Google sign-in in the
 // browser; GitHub connect uses the OAuth device flow (a code to approve on
-// github.com, no client secret); other services record the choice until
-// their sign-in is wired. No password or key is ever typed into this page.
+// github.com, no client secret); WhatsApp connect shows a QR code to scan
+// with the phone; other services record the choice until their sign-in is
+// wired. No password or key is ever typed into this page.
 
 type Permission = 'off' | 'read' | 'ask' | 'write';
 
@@ -42,6 +43,8 @@ async function call(path: string, body?: unknown): Promise<Service[]> {
 
 type GitHubPending = { pending_id: string; user_code: string; verification_uri: string };
 
+type WhatsAppPending = { pending_id: string; qr_data_url: string };
+
 async function callRaw(path: string, body: unknown): Promise<Record<string, unknown>> {
   const r = await fetch(hub() + path, {
     method: 'POST',
@@ -60,6 +63,8 @@ export function AccountsSettings() {
   const [busy, setBusy] = useState('');
   const [ghPermission, setGhPermission] = useState<Exclude<Permission, 'off'>>('write');
   const [ghPending, setGhPending] = useState<GitHubPending | null>(null);
+  const [waPermission, setWaPermission] = useState<Exclude<Permission, 'off'>>('write');
+  const [waPending, setWaPending] = useState<WhatsAppPending | null>(null);
 
   const connectGitHub = useCallback(async () => {
     try {
@@ -90,6 +95,53 @@ export function AccountsSettings() {
     }
   }, [ghPending]);
 
+  const connectWhatsApp = useCallback(async () => {
+    try {
+      setError('');
+      setBusy('whatsapp');
+      const started = (await callRaw('/v1/ultron/accounts/whatsapp/start', {
+        permission: waPermission,
+      })) as unknown as { pending_id: string; state: string; qr_data_url: string };
+      setWaPending({ pending_id: started.pending_id, qr_data_url: started.qr_data_url });
+      // Poll while the user scans; the QR rotates, so swap in the fresh one.
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const status = (await callRaw('/v1/ultron/accounts/whatsapp/status', {
+          pending_id: started.pending_id,
+        })) as unknown as {
+          state: string;
+          qr_data_url: string;
+          error: string;
+          services?: Service[];
+        };
+        if (status.state === 'connected') {
+          if (status.services) setServices(status.services);
+          break;
+        }
+        if (status.state === 'expired' || status.state === 'error') {
+          throw new Error(status.error || 'WhatsApp linking did not complete.');
+        }
+        if (status.qr_data_url) {
+          setWaPending({ pending_id: started.pending_id, qr_data_url: status.qr_data_url });
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'WhatsApp linking did not complete.');
+    } finally {
+      setWaPending(null);
+      setBusy('');
+    }
+  }, [waPermission]);
+
+  const cancelWhatsApp = useCallback(async () => {
+    if (!waPending) return;
+    try {
+      await callRaw('/v1/ultron/accounts/whatsapp/cancel', { pending_id: waPending.pending_id });
+    } catch {
+      // The status poll will surface the cancellation either way.
+    }
+  }, [waPending]);
+
   const run = useCallback(async (path: string, body?: unknown, busyId = '') => {
     try {
       setError('');
@@ -111,8 +163,8 @@ export function AccountsSettings() {
       <legend>Accounts (الحسابات)</legend>
       <p className="jv-hint">
         Connect only the accounts you choose, at the permission you choose. Google and GitHub open
-        their real sign-in in your browser (read-only scopes at Read only); no password is typed on
-        this page.
+        their real sign-in in your browser (read-only scopes at Read only), and WhatsApp shows a
+        QR code to scan with your phone; no password is typed on this page.
       </p>
       {error && <p className="jv-hint">{error}</p>}
       {services === null && !error && <p className="jv-hint">Loading accounts…</p>}
@@ -203,6 +255,53 @@ export function AccountsSettings() {
               {!ghPending && (
                 <span className="jv-hint">
                   Read only cannot see private repos; reconnect to change scopes.
+                </span>
+              )}
+            </div>
+          ) : s.id === 'whatsapp' ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                aria-label="Permission for WhatsApp"
+                value={waPermission}
+                disabled={busy === 'whatsapp'}
+                onChange={(e) => setWaPermission(e.target.value as Exclude<Permission, 'off'>)}
+              >
+                {(Object.keys(PERMISSION_LABELS) as Exclude<Permission, 'off'>[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PERMISSION_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="jv-reset"
+                disabled={busy === 'whatsapp'}
+                onClick={() => void connectWhatsApp()}
+              >
+                {busy === 'whatsapp'
+                  ? 'Waiting for QR scan… (في انتظار مسح الكود)'
+                  : 'Link WhatsApp by QR (اربط واتساب بالكود)'}
+              </button>
+              {waPending?.qr_data_url && (
+                <span className="jv-hint">
+                  <img
+                    src={waPending.qr_data_url}
+                    alt="WhatsApp QR code"
+                    width={180}
+                    height={180}
+                    style={{ display: 'block', background: '#fff', padding: 6 }}
+                  />
+                  On your phone: WhatsApp → Settings → Linked devices → Link a device, then scan
+                  this code. (من تلفونك: واتساب ← الإعدادات ← الأجهزة المرتبطة ← ربط جهاز،
+                  وامسح الكود ده.){' '}
+                  <button className="jv-reset" onClick={() => void cancelWhatsApp()}>
+                    Cancel (إلغاء)
+                  </button>
+                </span>
+              )}
+              {!waPending && (
+                <span className="jv-hint">
+                  Needs Node.js 22+ on this PC. Read only never sends; Ask first needs your
+                  approval to send.
                 </span>
               )}
             </div>

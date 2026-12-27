@@ -36,7 +36,7 @@ CATALOG: tuple[Service, ...] = (
     Service("github", "GitHub", "oauth",
             ("repos", "issues", "pull_requests", "notifications"), "ultron.connectors.github_notifications"),
     Service("whatsapp", "WhatsApp", "qr",
-            ("messages",), "ultron.channels.whatsapp"),
+            ("messages",), "ultron.channels.whatsapp_baileys"),
     Service("telegram", "Telegram", "api_key",
             ("messages",), "ultron.channels.telegram"),
     Service("slack", "Slack", "oauth",
