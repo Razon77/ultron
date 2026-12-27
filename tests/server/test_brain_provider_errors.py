@@ -48,6 +48,8 @@ def cloud(monkeypatch):
             reply = replies.pop(0)
             if isinstance(reply, Exception):
                 raise reply
+            if isinstance(reply, httpx.Response):
+                return reply
             return httpx.Response(reply) if isinstance(reply, int) else _delta(reply)
 
         def stream(method, url, timeout=None, **kw):
@@ -228,6 +230,13 @@ def test_without_a_brain_it_says_why(cloud, monkeypatch, replies, key, said):
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
 
 
+def test_a_wrong_google_key_is_called_a_wrong_key(cloud, monkeypatch):
+    """Google answers 400, not 401 (#355)."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    cloud([httpx.Response(400, text='{"message": "Please pass a valid API key"}')])
+    assert "gemini didn't accept the key" in _ask()
+
+
 OMNIROUTE_CHAT = f"{ultron_brain.OMNIROUTE}/v1/chat/completions"
 PULL = f"ollama pull {ultron_brain.LOCAL_MODEL}"
 
@@ -341,3 +350,24 @@ def test_omniroute_missing_or_empty_says_what_to_do(monkeypatch):
     monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
     said = ultron_brain._why_no_brain(off, {"Authorization": "Bearer k"})
     assert "OmniRoute" not in said
+
+
+@pytest.mark.parametrize(
+    ("exc", "why"),
+    [
+        (httpx.ConnectError("x"), "Check your internet connection"),
+        (httpx.ReadTimeout("x"), "took too long"),
+        (
+            httpx.HTTPStatusError(
+                "x",
+                request=httpx.Request("POST", "http://x"),
+                response=httpx.Response(404),
+            ),
+            "error 404",
+        ),
+    ],
+)
+def test_the_message_says_why_the_provider_failed(monkeypatch, exc, why):
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")  # (#342)
+    said = ultron_brain._why_no_brain(exc, {"Authorization": "Bearer k"})
+    assert "can't reach my AI brain (nvidia)" in said and why in said

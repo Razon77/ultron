@@ -33,7 +33,13 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
-from ultron.first_run import has_model, ollama_host, ollama_models
+from ultron.first_run import (
+    SETUP_HINT,
+    has_model,
+    key_refused,
+    ollama_host,
+    ollama_models,
+)
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -321,7 +327,10 @@ def _preview(msg: email.message.Message, limit: int = 300) -> str:
     for part in msg.walk() if msg.is_multipart() else [msg]:
         if part.get_content_type() == "text/plain" and not part.get_filename():
             raw = part.get_payload(decode=True) or b""
-            body = raw.decode(part.get_content_charset() or "utf-8", "replace")
+            try:
+                body = raw.decode(part.get_content_charset() or "utf-8", "replace")
+            except (LookupError, ValueError):  # a charset Python can't decode
+                body = raw.decode("utf-8", "replace")
             return re.sub(r"\s+", " ", body).strip()[:limit]
     return ""
 
@@ -1055,7 +1064,7 @@ def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
             f"My AI key is missing for {who}. Add your provider's key to "
             "cloud-keys.env and restart me."
         )
-    if status in (401, 403):
+    if status and key_refused(exc.response):
         return (
             f"My AI provider {who} didn't accept the key. Check it in "
             "cloud-keys.env and restart me."
@@ -1069,10 +1078,17 @@ def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
         problem = "may have no AI set up yet" if status else "isn't running"
         return (
             f"OmniRoute, which connects me to an AI, {problem}. To pick an AI with a "
-            "free key instead, close me and run Start Ultron.cmd --setup."
+            f"free key instead, close me and run {SETUP_HINT}."
         )
+    why = ""
+    if status:
+        why = f" It answered with error {status}."
+    elif isinstance(exc, _UNREACHABLE):
+        why = " Check your internet connection."
+    elif isinstance(exc, httpx.TimeoutException):
+        why = " It took too long to answer."
     return (
-        f"I can't reach my AI brain ({who}) right now. Details are in "
+        f"I can't reach my AI brain ({who}) right now.{why} Details are in "
         "desktop-services.log."
     )
 
@@ -2683,14 +2699,14 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
     if isinstance(exc, _NoBrain):
         cause = "no-brain"
         message = str(exc)
-        steps = ["Start Ultron.cmd --setup", "ultron doctor"]
+        steps = [SETUP_HINT, "ultron doctor"]
     elif status in (401, 403):
         cause = "auth"
         message = (
             "My AI provider didn't accept the key. Check it in cloud-keys.env "
             "and restart me."
         )
-        steps = ["Start Ultron.cmd --setup", "ultron doctor"]
+        steps = [SETUP_HINT, "ultron doctor"]
     elif status == 429:
         cause = "rate-limit"
         message = (
@@ -2704,7 +2720,7 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
             f"My AI provider doesn't have the model I'm set to use ({model}). "
             "Check ULTRON_BRAIN_MODEL and ULTRON_API_BASE in cloud-keys.env."
         )
-        steps = ["Start Ultron.cmd --setup", "ultron doctor"]
+        steps = [SETUP_HINT, "ultron doctor"]
     elif status >= 500:
         cause = "overloaded"
         message = (
@@ -3368,15 +3384,11 @@ def _local_only(request: Request) -> None:
 
 def _tailnet_address() -> str | None:
     """https://<this PC>.<tailnet>.ts.net when Tailscale is running, else None."""
-    import shutil
-    import subprocess
+    from ultron import phone_link
 
-    exe = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
     try:
-        out = subprocess.run(
-            [exe, "status", "--json"], capture_output=True, text=True, timeout=5
-        )
-        name = json.loads(out.stdout)["Self"]["DNSName"].rstrip(".")
+        status = json.loads(phone_link.tailscale("status", "--json"))
+        name = status["Self"]["DNSName"].rstrip(".")
         return f"https://{name}" if name else None
     except Exception:
         return None
@@ -3397,7 +3409,10 @@ def ultron_phone_pair(request: Request) -> dict[str, Any]:
     _local_only(request)
     from ultron import phone_link
 
-    return {"paired": True, "key": phone_link.pair(), "address": _tailnet_address()}
+    key, address = phone_link.pair(), _tailnet_address()
+    port = request.scope["server"][1]  # the one Ultron really runs on
+    link = phone_link.serve(port) if address else {"state": "manual"}
+    return {"paired": True, "key": key, "address": address, "port": port, "link": link}
 
 
 @ultron_router.get("/v1/ultron/phone/keys")
