@@ -145,3 +145,10 @@ fork are documented here, as the license requires.
   — the default — needs approval, "write" free); Dropbox writes are
   additionally limited by the granted scopes. Secrets never enter
   accounts.json, the UI again, or logs.
+
+- Added `docs/getting-started/windows-ar.md`: an Arabic (Sudanese-friendly)
+  Windows test guide for this fork (clone the fork, check out this branch,
+  install, choose Arabic (Sudanese), voice optional, connect accounts one
+  by one with ask-first as the default permission, what to test, common
+  problems, log locations, and how to report errors without sharing
+  secrets), linked from the README setup guides line.
