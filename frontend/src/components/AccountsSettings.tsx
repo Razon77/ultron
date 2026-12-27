@@ -24,6 +24,7 @@ type Service = {
   connected: boolean;
   account: string;
   permission: Permission;
+  setup_needed?: boolean;
 };
 
 const PERMISSION_LABELS: Record<Exclude<Permission, 'off'>, string> = {
@@ -76,6 +77,8 @@ export function AccountsSettings() {
   const [outlookEmail, setOutlookEmail] = useState('');
   const [outlookPassword, setOutlookPassword] = useState('');
   const [vaultPath, setVaultPath] = useState('');
+  const [clientIds, setClientIds] = useState<Record<string, string>>({});
+  const [clientSecrets, setClientSecrets] = useState<Record<string, string>>({});
 
   const connectGitHub = useCallback(async () => {
     try {
@@ -227,11 +230,38 @@ export function AccountsSettings() {
     }
   }, [outlookEmail, outlookPassword, tokenPerms]);
 
+  // One-time OAuth app setup: save the client ID/secret the user created,
+  // then immediately start that service's sign-in. The secret is cleared
+  // from state before the request and never shown again.
+  const saveClientCredentials = useCallback(
+    async (serviceId: string, label: string): Promise<boolean> => {
+      const clientId = (clientIds[serviceId] ?? '').trim();
+      const clientSecret = (clientSecrets[serviceId] ?? '').trim();
+      if (!clientId || !clientSecret) {
+        setError(
+          `Enter the ${label} client ID and client secret first. (دخّل Client ID وClient Secret أول.)`,
+        );
+        return false;
+      }
+      setClientSecrets((m) => ({ ...m, [serviceId]: '' }));
+      setServices(
+        await call('/v1/ultron/accounts/client-credentials', {
+          service_id: serviceId,
+          client_id: clientId,
+          client_secret: clientSecret,
+        }),
+      );
+      return true;
+    },
+    [clientIds, clientSecrets],
+  );
+
   const connectOAuth = useCallback(
-    async (serviceId: string, label: string) => {
+    async (serviceId: string, label: string, setupNeeded = false) => {
       try {
         setError('');
         setBusy(serviceId);
+        if (setupNeeded && !(await saveClientCredentials(serviceId, label))) return;
         setServices(
           await call(`/v1/ultron/accounts/${serviceId}/connect`, {
             permission: tokenPerms[serviceId] ?? 'ask',
@@ -243,7 +273,29 @@ export function AccountsSettings() {
         setBusy('');
       }
     },
-    [tokenPerms],
+    [tokenPerms, saveClientCredentials],
+  );
+
+  const connectGoogle = useCallback(
+    async (setupNeeded: boolean) => {
+      try {
+        setError('');
+        setBusy('google');
+        if (setupNeeded && !(await saveClientCredentials('google', 'Google'))) return;
+        setServices(
+          await call('/v1/ultron/accounts/connect', {
+            service_id: 'google',
+            account: '',
+            permission: 'ask',
+          }),
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Google sign-in did not complete.');
+      } finally {
+        setBusy('');
+      }
+    },
+    [saveClientCredentials],
   );
 
   const connectObsidian = useCallback(async () => {
@@ -332,21 +384,55 @@ export function AccountsSettings() {
               </button>
             </div>
           ) : s.id === 'google' ? (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {s.setup_needed && (
+                <span className="jv-hint" style={{ flexBasis: '100%' }}>
+                  One-time setup (إعداد مرة واحدة): 1) Open{' '}
+                  <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">
+                    console.cloud.google.com/apis/credentials
+                  </a>{' '}
+                  and create a project (اعمل مشروع). 2) Enable the Gmail, Google Calendar,
+                  Google Drive, People and Google Tasks APIs (فعّل واجهات البريد والتقويم
+                  والملفات وجهات الاتصال والمهام). 3) OAuth consent screen: External, and add
+                  your own email as a test user (شاشة الموافقة: External وضيف إيميلك كمستخدم
+                  تجريبي). 4) Create credentials → OAuth client ID → Desktop app, then paste the
+                  Client ID and Client Secret here (اعمل OAuth client من نوع Desktop app والصق
+                  المفاتيح هنا). They are stored on this PC only and never shown again.
+                </span>
+              )}
+              {s.setup_needed && (
+                <>
+                  <input
+                    aria-label="Google client ID"
+                    autoComplete="off"
+                    placeholder="Client ID"
+                    value={clientIds['google'] ?? ''}
+                    disabled={busy === 'google'}
+                    onChange={(e) => setClientIds((m) => ({ ...m, google: e.target.value }))}
+                    style={{ minWidth: 260 }}
+                  />
+                  <input
+                    aria-label="Google client secret"
+                    type="password"
+                    autoComplete="off"
+                    placeholder="Client Secret"
+                    value={clientSecrets['google'] ?? ''}
+                    disabled={busy === 'google'}
+                    onChange={(e) => setClientSecrets((m) => ({ ...m, google: e.target.value }))}
+                    style={{ minWidth: 200 }}
+                  />
+                </>
+              )}
               <button
                 className="jv-reset"
                 disabled={busy === 'google'}
-                onClick={() =>
-                  void run(
-                    '/v1/ultron/accounts/connect',
-                    { service_id: 'google', account: '', permission: 'ask' },
-                    'google',
-                  )
-                }
+                onClick={() => void connectGoogle(!!s.setup_needed)}
               >
                 {busy === 'google'
                   ? 'Waiting for Google sign-in… (في انتظار تسجيل الدخول)'
-                  : 'Sign in with Google (سجّل دخول Google)'}
+                  : s.setup_needed
+                    ? 'Save & sign in with Google (احفظ وسجّل دخول Google)'
+                    : 'Sign in with Google (سجّل دخول Google)'}
               </button>
               <span className="jv-hint">Starts at Ask first: reads freely, writes only after your approval. Change it any time after connecting.</span>
             </div>
@@ -628,14 +714,39 @@ export function AccountsSettings() {
                   </option>
                 ))}
               </select>
+              {s.setup_needed && (
+                <>
+                  <input
+                    aria-label={`${s.name} client ID`}
+                    autoComplete="off"
+                    placeholder="Client ID"
+                    value={clientIds[s.id] ?? ''}
+                    disabled={busy === s.id}
+                    onChange={(e) => setClientIds((m) => ({ ...m, [s.id]: e.target.value }))}
+                    style={{ minWidth: 220 }}
+                  />
+                  <input
+                    aria-label={`${s.name} client secret`}
+                    type="password"
+                    autoComplete="off"
+                    placeholder="Client Secret"
+                    value={clientSecrets[s.id] ?? ''}
+                    disabled={busy === s.id}
+                    onChange={(e) => setClientSecrets((m) => ({ ...m, [s.id]: e.target.value }))}
+                    style={{ minWidth: 180 }}
+                  />
+                </>
+              )}
               <button
                 className="jv-reset"
                 disabled={busy === s.id}
-                onClick={() => void connectOAuth(s.id, s.name)}
+                onClick={() => void connectOAuth(s.id, s.name, !!s.setup_needed)}
               >
                 {busy === s.id
                   ? `Waiting for ${s.name} sign-in… (في انتظار تسجيل الدخول)`
-                  : `Sign in with ${s.name} (سجّل دخول ${s.name})`}
+                  : s.setup_needed
+                    ? `Save & sign in with ${s.name} (احفظ وسجّل دخول ${s.name})`
+                    : `Sign in with ${s.name} (سجّل دخول ${s.name})`}
               </button>
               <span className="jv-hint">
                 {s.id === 'dropbox' ? (
@@ -644,8 +755,8 @@ export function AccountsSettings() {
                     <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">
                       dropbox.com/developers/apps
                     </a>
-                    , add redirect URI http://127.0.0.1:8789/callback, and set
-                    OPENJARVIS_DROPBOX_CLIENT_ID / OPENJARVIS_DROPBOX_CLIENT_SECRET. (بيفتح
+                    , add redirect URI http://127.0.0.1:8789/callback, then paste its
+                    Client ID and Client Secret here. (بيفتح
                     تسجيل دخول Dropbox في المتصفح؛ أول مرة بس اعمل تطبيق وضيف رابط الرجوع
                     واضبط المفاتيح.){' '}
                   </>
@@ -655,8 +766,8 @@ export function AccountsSettings() {
                     <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
                       developer.spotify.com/dashboard
                     </a>
-                    , add redirect URI http://127.0.0.1:8888/callback, and set
-                    OPENJARVIS_SPOTIFY_CLIENT_ID / OPENJARVIS_SPOTIFY_CLIENT_SECRET. (بيفتح
+                    , add redirect URI http://127.0.0.1:8888/callback, then paste its
+                    Client ID and Client Secret here. (بيفتح
                     تسجيل دخول Spotify في المتصفح؛ أول مرة بس اعمل تطبيق وضيف رابط الرجوع
                     واضبط المفاتيح.){' '}
                   </>

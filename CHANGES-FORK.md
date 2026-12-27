@@ -152,3 +152,10 @@ fork are documented here, as the license requires.
   by one with ask-first as the default permission, what to test, common
   problems, log locations, and how to report errors without sharing
   secrets), linked from the README setup guides line.
+- Google/Dropbox/Spotify one-time OAuth setup is now in the Accounts UI:
+  when client credentials are missing the catalog reports `setup_needed`
+  and the UI shows Arabic+English setup steps with Client ID/Secret fields
+  and a Save & sign in button. Secrets go straight to the connector
+  credential store via `POST /v1/ultron/accounts/client-credentials`,
+  are never echoed back and never logged. Previously sign-in only failed
+  with "No client credentials" and no way to enter them in the UI.

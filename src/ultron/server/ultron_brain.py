@@ -2847,6 +2847,12 @@ class _AccountPermission(BaseModel):
     permission: str
 
 
+class _AccountClientCredentials(BaseModel):
+    service_id: str
+    client_id: str
+    client_secret: str
+
+
 _ACCOUNTS_LOCK = threading.Lock()
 
 
@@ -2883,7 +2889,50 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
     """
     _check(request)
     with _ACCOUNTS_LOCK:
-        return {"services": _accounts_hub().catalog()}
+        return {"services": _accounts_catalog()}
+
+
+def _accounts_catalog() -> list[dict[str, Any]]:
+    """Catalog plus setup_needed for OAuth services missing client credentials.
+
+    The UI uses setup_needed to show the one-time client ID/secret entry
+    instead of a sign-in button that can only fail. Never includes secrets.
+    """
+    from ultron.connectors.oauth import OAUTH_PROVIDERS, get_client_credentials
+
+    services = _accounts_hub().catalog()
+    for entry in services:
+        provider = OAUTH_PROVIDERS.get(entry["id"])
+        entry["setup_needed"] = bool(
+            provider is not None and get_client_credentials(provider) is None
+        )
+    return services
+
+
+@ultron_router.post("/v1/ultron/accounts/client-credentials")
+def ultron_accounts_client_credentials(
+    req: _AccountClientCredentials, request: Request
+) -> dict[str, Any]:
+    """Save one-time OAuth client credentials entered in the Accounts UI.
+
+    The secret goes straight to the connector credential store, is never
+    echoed back, and is never logged.
+    """
+    _check(request, json_body=True)
+    _accounts_write_guard()
+    from ultron.connectors.oauth import OAUTH_PROVIDERS, save_client_credentials
+
+    provider = OAUTH_PROVIDERS.get(req.service_id)
+    if provider is None or req.service_id not in ("google", "dropbox", "spotify"):
+        raise HTTPException(status_code=404, detail="Unknown service")
+    client_id = req.client_id.strip()
+    client_secret = req.client_secret.strip()
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=422, detail="Enter both the client ID and the client secret.")
+    save_client_credentials(provider, client_id, client_secret)
+    log_action("accounts", "client_credentials", {"service": req.service_id}, "ok")
+    with _ACCOUNTS_LOCK:
+        return {"services": _accounts_catalog()}
 
 
 @ultron_router.post("/v1/ultron/accounts/connect")
@@ -2946,7 +2995,7 @@ def ultron_accounts_connect(req: _AccountConnect, request: Request) -> dict[str,
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         log_action("accounts", "connect", {"service": req.service_id, "permission": req.permission}, "ok")
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 @ultron_router.post("/v1/ultron/accounts/disconnect")
@@ -3012,7 +3061,7 @@ def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[s
         hub = _accounts_hub()
         hub.disconnect(req.service_id)
         log_action("accounts", "disconnect", {"service": req.service_id}, "ok")
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 @ultron_router.post("/v1/ultron/accounts/permission")
@@ -3028,7 +3077,7 @@ def ultron_accounts_permission(req: _AccountPermission, request: Request) -> dic
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         log_action("accounts", "permission", {"service": req.service_id, "permission": req.permission}, "ok")
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 class _GitHubStart(BaseModel):
@@ -3079,7 +3128,7 @@ def ultron_accounts_github_complete(req: _GitHubPending, request: Request) -> di
             "accounts", "connect",
             {"service": "github", "permission": result["permission"]}, "ok",
         )
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 @ultron_router.post("/v1/ultron/accounts/github/cancel")
@@ -3090,7 +3139,7 @@ def ultron_accounts_github_cancel(req: _GitHubPending, request: Request) -> dict
 
     cancel_github_sign_in(req.pending_id)
     with _ACCOUNTS_LOCK:
-        return {"services": _accounts_hub().catalog()}
+        return {"services": _accounts_catalog()}
 
 
 class _WhatsAppStart(BaseModel):
@@ -3140,7 +3189,7 @@ def ultron_accounts_whatsapp_status(req: _WhatsAppPending, request: Request) -> 
         with _ACCOUNTS_LOCK:
             hub = _accounts_hub()
             hub.connect("whatsapp", payload.get("phone", ""), payload["permission"])
-            services = hub.catalog()
+            services = _accounts_catalog()
         finish_whatsapp_link(req.pending_id)
         log_action(
             "accounts", "connect",
@@ -3160,7 +3209,7 @@ def ultron_accounts_whatsapp_cancel(req: _WhatsAppPending, request: Request) -> 
 
     cancel_whatsapp_link(req.pending_id)
     with _ACCOUNTS_LOCK:
-        return {"services": _accounts_hub().catalog()}
+        return {"services": _accounts_catalog()}
 
 
 class _TelegramConnect(BaseModel):
@@ -3195,7 +3244,7 @@ def ultron_accounts_telegram_connect(req: _TelegramConnect, request: Request) ->
             "accounts", "connect",
             {"service": "telegram", "permission": result["permission"]}, "ok",
         )
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 class _TokenConnect(BaseModel):
@@ -3238,7 +3287,7 @@ def _token_connect(service_id: str, req: _TokenConnect) -> dict[str, Any]:
             "accounts", "connect",
             {"service": service_id, "permission": result["permission"]}, "ok",
         )
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 @ultron_router.post("/v1/ultron/accounts/slack/connect")
@@ -3294,7 +3343,7 @@ def ultron_accounts_outlook_connect(req: _OutlookConnect, request: Request) -> d
             "accounts", "connect",
             {"service": "outlook", "permission": result["permission"]}, "ok",
         )
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 class _OAuthConnect(BaseModel):
@@ -3330,7 +3379,7 @@ def _oauth_connect(service_id: str, req: _OAuthConnect) -> dict[str, Any]:
             "accounts", "connect",
             {"service": service_id, "permission": result["permission"]}, "ok",
         )
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 @ultron_router.post("/v1/ultron/accounts/dropbox/connect")
@@ -3375,7 +3424,7 @@ def ultron_accounts_obsidian_connect(req: _ObsidianConnect, request: Request) ->
             "accounts", "connect",
             {"service": "obsidian", "permission": result["permission"]}, "ok",
         )
-        return {"services": hub.catalog()}
+        return {"services": _accounts_catalog()}
 
 
 @ultron_router.post("/v1/ultron/pilot")
