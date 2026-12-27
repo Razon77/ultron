@@ -62,7 +62,13 @@ def scopes_for_permission(permission: str) -> tuple[str, ...]:
 
 
 def resolve_client_id() -> str:
-    """The user's own OAuth App client ID, or "" if not set up yet."""
+    """OAuth App client ID: bundled with official builds (one-press),
+    else the user's own from env / stored file, else ""."""
+    from ultron.connectors.bundled_oauth import bundled_client_credentials
+
+    bundled = bundled_client_credentials("github")
+    if bundled is not None:
+        return bundled[0]
     env = os.environ.get("OPENJARVIS_GITHUB_CLIENT_ID", "").strip()
     if env:
         return env

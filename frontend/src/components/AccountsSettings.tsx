@@ -25,6 +25,9 @@ type Service = {
   account: string;
   permission: Permission;
   setup_needed?: boolean;
+  // Official builds bundle the product's OAuth app: sign-in is one press
+  // and no setup fields are shown. Manual fields = developer fallback.
+  one_press?: boolean;
 };
 
 const PERMISSION_LABELS: Record<Exclude<Permission, 'off'>, string> = {
@@ -340,7 +343,8 @@ export function AccountsSettings() {
     <fieldset>
       <legend>Accounts (الحسابات)</legend>
       <p className="jv-hint">
-        Connect only the accounts you choose, at the permission you choose. New connections start
+        Nashmi Assistant (مساعد نشمي): connect only the accounts you choose, at the
+        permission you choose. New connections start
         at Ask first (اسألني أول): read freely, write only after your approval. Google and GitHub
         open their real sign-in in your browser, WhatsApp shows a QR code to scan with your
         phone, Telegram takes a BotFather bot token, Slack, Discord and Notion take an
@@ -434,7 +438,12 @@ export function AccountsSettings() {
                     ? 'Save & sign in with Google (احفظ وسجّل دخول Google)'
                     : 'Sign in with Google (سجّل دخول Google)'}
               </button>
-              <span className="jv-hint">Starts at Ask first: reads freely, writes only after your approval. Change it any time after connecting.</span>
+              <span className="jv-hint">
+                {s.one_press
+                  ? 'One press: just sign in, nothing to set up. (ضغطة واحدة: سجّل دخولك بس، ما في أي إعداد.) '
+                  : ''}
+                Starts at Ask first: reads freely, writes only after your approval. Change it any time after connecting.
+              </span>
             </div>
           ) : s.id === 'github' ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -469,6 +478,9 @@ export function AccountsSettings() {
               )}
               {!ghPending && (
                 <span className="jv-hint">
+                  {s.one_press
+                    ? 'One press: just approve the code, nothing to set up. (ضغطة واحدة: وافق على الكود بس.) '
+                    : ''}
                   Read only cannot see private repos; reconnect to change scopes.
                 </span>
               )}
@@ -749,7 +761,9 @@ export function AccountsSettings() {
                     : `Sign in with ${s.name} (سجّل دخول ${s.name})`}
               </button>
               <span className="jv-hint">
-                {s.id === 'dropbox' ? (
+                {s.one_press ? (
+                  <>One press: just sign in, nothing to set up. (ضغطة واحدة: سجّل دخولك بس.) </>
+                ) : s.id === 'dropbox' ? (
                   <>
                     Opens Dropbox sign-in in your browser. First time only: create an app at{' '}
                     <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">

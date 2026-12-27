@@ -1,0 +1,63 @@
+# Terms of Use — Nashmi Assistant · شروط الاستعمال — مساعد نشمي
+
+> **Draft — needs Saif's review and a product domain before publishing.**
+> مسودة — محتاجة مراجعة سيف ونطاق رسمي قبل النشر.
+> Last updated: 2026-12-27 (draft)
+
+## English
+
+By using Nashmi Assistant you agree to these terms.
+
+1. **What it is.** A local-first personal assistant for your own
+   computer and phone. It can read connected accounts you choose and,
+   only with your approval under Ask first, write or send on your behalf.
+2. **Your accounts, your responsibility.** Connect only accounts you own
+   or are authorized to use. You are responsible for actions you approve.
+   Review approvals carefully — especially sending messages, posting, or
+   deleting.
+3. **AI can be wrong.** Answers and summaries may contain mistakes.
+   Verify anything important (money, health, legal, deadlines) before
+   acting on it.
+4. **No warranty.** The software is provided "as is", without warranty
+   of any kind, under the Apache License 2.0. Nashmi Assistant is a fork
+   of OpenUltron by codeWithNitish01; original copyright and license
+   notices are retained. "Nashmi Assistant / مساعد نشمي" is a working
+   product name and is not claimed as a registered trademark.
+5. **Third-party services.** Google, GitHub, WhatsApp and other
+   connected services are governed by their own terms. Their availability
+   and policies can change; features depending on them may change too.
+6. **Acceptable use.** Do not use the assistant to break the law, spam,
+   impersonate others, or access accounts or data you are not authorized
+   to access.
+7. **Changes.** These terms may be updated; the version published on the
+   product website applies.
+
+Contact: [support email on product domain — to be added]
+
+## العربية
+
+باستعمالك مساعد نشمي انت موافق على الشروط دي.
+
+1. **هو شنو؟** مساعد شخصي بيشتغل أولاً على كمبيوترك وتلفونك. بيقرأ
+   الحسابات البتختار تربطها، وما بيكتب أو يرسل باسمك إلا بموافقتك تحت
+   وضع **اسألني أول**.
+2. **حساباتك مسؤوليتك.** اربط بس الحسابات البتملكها أو عندك تصريح
+   تستعملها. انت مسؤول عن الأفعال البتوافق عليها، فراجع الموافقات
+   كويس، خصوصاً الإرسال والنشر والحذف.
+3. **الذكاء الاصطناعي ممكن يغلط.** الإجابات والملخصات ممكن يكون فيها
+   أخطاء. اتأكد من أي حاجة مهمة (فلوس، صحة، قانون، مواعيد نهائية)
+   قبل ما تتصرف بناءً عليها.
+4. **من غير ضمان.** البرنامج مقدم «كما هو» من غير أي ضمان، تحت رخصة
+   Apache 2.0. مساعد نشمي نسخة مطوّرة من OpenUltron لصاحبو
+   codeWithNitish01، وحقوق النشر والرخصة الأصلية محفوظة. اسم «مساعد
+   نشمي» اسم منتج مؤقت وما بنّدعي إنو علامة تجارية مسجلة.
+5. **خدمات الطرف التالت.** Google وGitHub وواتساب وغيرها محكومة
+   بشروطها هي، وتوفرها وسياساتها ممكن تتغير، والميزات المعتمدة عليها
+   ممكن تتغير معاها.
+6. **الاستعمال المقبول.** ما تستعمل المساعد في مخالفة القانون أو
+   الإزعاج أو انتحال شخصية غيرك أو الوصول لحسابات أو بيانات ما عندك
+   تصريح ليها.
+7. **التغييرات.** الشروط دي ممكن تتحدث، والنسخة المنشورة في موقع
+   المنتج هي المعتمدة.
+
+التواصل: [إيميل دعم على نطاق المنتج — حيُضاف]

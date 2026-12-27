@@ -169,12 +169,17 @@ def get_provider_for_connector(connector_id: str) -> Optional[OAuthProvider]:
 def get_client_credentials(
     provider: OAuthProvider,
 ) -> Optional[Tuple[str, str]]:
-    """Load stored client_id and client_secret for *provider*.
+    """Load client_id and client_secret for *provider*.
 
-    Checks credential files in ``~/.openjarvis/connectors/`` and falls
-    back to environment variables ``OPENJARVIS_{NAME}_CLIENT_ID`` and
-    ``OPENJARVIS_{NAME}_CLIENT_SECRET``.
+    Official builds ship bundled credentials (one-press sign-in, see
+    bundled_oauth.py); developer builds fall back to credential files in
+    ``~/.openjarvis/connectors/`` filled by the one-time manual setup.
     """
+    from ultron.connectors.bundled_oauth import bundled_client_credentials
+
+    bundled = bundled_client_credentials(provider.name)
+    if bundled is not None:
+        return bundled
     # Check credential files
     for filename in provider.credential_files:
         path = _CONNECTORS_DIR / filename
@@ -182,12 +187,6 @@ def get_client_credentials(
         if tokens and tokens.get("client_id") and tokens.get("client_secret"):
             return tokens["client_id"], tokens["client_secret"]
 
-    # Check environment variables
-    prefix = f"OPENJARVIS_{provider.name.upper()}"
-    env_id = os.environ.get(f"{prefix}_CLIENT_ID", "")
-    env_secret = os.environ.get(f"{prefix}_CLIENT_SECRET", "")
-    if env_id and env_secret:
-        return env_id, env_secret
 
     return None
 

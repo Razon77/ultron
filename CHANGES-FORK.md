@@ -159,3 +159,17 @@ fork are documented here, as the license requires.
   credential store via `POST /v1/ultron/accounts/client-credentials`,
   are never echoed back and never logged. Previously sign-in only failed
   with "No client credentials" and no way to enter them in the UI.
+
+- Productization pass (working name **Nashmi Assistant / مساعد نشمي**,
+  not a trademark claim; internal package names unchanged): README and
+  frontend title rebranded with OpenUltron attribution kept; one-press
+  connect architecture — official builds bundle the product's own OAuth
+  app credentials via env/packaging-time `bundled_oauth.json`
+  (gitignored, never committed, `src/ultron/connectors/bundled_oauth.py`),
+  the accounts catalog reports `one_press`, and the UI then shows only a
+  Sign in button for Google/GitHub/Dropbox/Spotify with manual setup
+  fields kept as a developer fallback; product docs added under
+  `docs/product/` (Google verification checklist, Arabic+English privacy
+  and terms drafts, release readiness) and a Windows packaging script
+  `scripts/build-windows-release.ps1`. Google verification itself is a
+  manual Google review and is not completed by this code.

@@ -2898,14 +2898,25 @@ def _accounts_catalog() -> list[dict[str, Any]]:
     The UI uses setup_needed to show the one-time client ID/secret entry
     instead of a sign-in button that can only fail. Never includes secrets.
     """
+    from ultron.connectors.bundled_oauth import has_bundled_credentials
+    from ultron.connectors.github_auth import resolve_client_id
     from ultron.connectors.oauth import OAUTH_PROVIDERS, get_client_credentials
 
     services = _accounts_hub().catalog()
     for entry in services:
+        # One-press: official builds bundle the product's own OAuth app
+        # credentials, so the UI shows only a Sign in button and hides
+        # every setup field. Manual fields are a developer fallback.
+        entry["one_press"] = has_bundled_credentials(entry["id"])
         provider = OAUTH_PROVIDERS.get(entry["id"])
-        entry["setup_needed"] = bool(
-            provider is not None and get_client_credentials(provider) is None
-        )
+        if provider is not None:
+            entry["setup_needed"] = bool(
+                not entry["one_press"] and get_client_credentials(provider) is None
+            )
+        elif entry["id"] == "github":
+            entry["setup_needed"] = not resolve_client_id()
+        else:
+            entry["setup_needed"] = False
     return services
 
 
