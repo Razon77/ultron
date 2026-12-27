@@ -22,7 +22,8 @@ export function replyIn(said: string, lang: string): string {
   const words = said.match(/[\p{L}\p{M}]+/gu) ?? [];
   if (!words.length) return '';
   const hinglish = said.match(HINGLISH)?.length ?? 0;
-  if (isArabic(said)) return ' The user just spoke Arabic: answer this in Sudanese Arabic dialect.';
+  // The reply language is the one chosen in Settings, whatever language the user speaks.
+  if (isArabic(said)) return ' The user just spoke Arabic: still answer in the language chosen in Settings.';
   if (isHindi(said) || (hinglish >= 2 && hinglish >= words.length / 4) || (hinglish === 1 && words.length <= 3))
     return ' The user just spoke Hindi: answer this in simple Hindi, in Devanagari script.';
   if (words.some((w) => /[^\p{Script=Latin}\p{M}\u0900-\u097f]/u.test(w))) return ' Answer in the language of the user’s last message.';
