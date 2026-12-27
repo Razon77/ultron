@@ -22,13 +22,13 @@ KEEPALIVE = 'data: {"model": "keepalive"}'
 
 
 @pytest.fixture
-def ai(monkeypatch):
+def ai(monkeypatch, tmp_path):
     """OmniRoute with scripted lines per model; `ai.asked` lists who was asked.
 
     `ai.status` answers a model with an HTTP error instead, the way a provider
     answers a bad key or a missing local model (Ollama's 404).
     """
-    fake = NS(asked=[], lines={}, status={})
+    fake = NS(asked=[], lines={}, status={}, home=tmp_path)
 
     @contextmanager
     def stream(_method, _url, json, **_kw):  # noqa: A002
@@ -125,6 +125,27 @@ def test_cloud_failure_falls_back_to_the_local_model(ai, monkeypatch):
     assert list(pm._stream([])) == ['done "ok"']
     assert ai.asked == ["own", "brain", "qwen3:4b"]
     assert "Using local qwen3:4b" in pm.STATE["status"]
+
+
+def test_the_model_chosen_in_settings_is_the_one_pilot_names(ai, monkeypatch):
+    """A chosen offline model wins over the constant, in the call and in the words.
+
+    The HUD saves the choice in local_model.json; reporting LOCAL_MODEL anyway would
+    tell the user a different model is answering than the one that was asked.
+    """
+    from ultron.core import local_model as choice
+
+    monkeypatch.setenv("OPENJARVIS_HOME", str(ai.home))
+    monkeypatch.setattr(b, "LOCAL_MODEL", "qwen3:4b")
+    choice.save_local_model("llama3.1:8b")
+    ai.lines["own"] = [httpx.ReadTimeout("x")]
+    ai.lines["brain"] = [httpx.ConnectError("refused")]
+    ai.lines["llama3.1:8b"] = [json.dumps({"message": {"content": "hi"}, "done": True})]
+
+    assert list(pm._stream([])) == ["hi"]
+    assert ai.asked == ["own", "brain", "llama3.1:8b"]
+    assert "Using local llama3.1:8b" in pm.STATE["status"]
+    assert "qwen3:4b" not in pm.STATE["status"]
 
 
 @pytest.mark.parametrize(

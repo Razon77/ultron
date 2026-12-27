@@ -775,45 +775,18 @@ _STARTED = time.time()
 _OMNIROUTE_DOWN_UNTIL = 0.0
 
 
-def _local_model_file() -> Any:
-    from ultron.core.paths import get_config_dir
-
-    return get_config_dir() / "local_model.json"
-
-
 def local_model() -> str:
     """The local model to use: the one chosen in Settings, else the launch default.
 
     A name saved from the HUD wins over ``OMNIROUTE_LOCAL_FALLBACK`` because it is the
     more specific act — someone looked at the list of installed models and picked one —
     while the variable is what the installer leaves behind for an untouched install.
+    The choice lives in :mod:`ultron.core.local_model` so Pilot and ``ultron doctor``
+    read and repair the same file instead of each keeping its own idea of it.
     """
-    try:
-        data = json.loads(_local_model_file().read_text(encoding="utf-8"))
-        name = data.get("model")
-    except (OSError, ValueError, AttributeError):
-        return LOCAL_MODEL
-    return name.strip() if isinstance(name, str) and name.strip() else LOCAL_MODEL
+    from ultron.core import local_model as choice
 
-
-def _cloud_fallback_file() -> Any:
-    from ultron.core.paths import get_config_dir
-
-    return get_config_dir() / "cloud_fallback.json"
-
-
-def allow_cloud_fallback() -> bool:
-    """May a prompt the offline model could not answer be sent to the cloud instead?
-
-    Off unless the user turned it on, and the answer is "no" for anything that is not
-    literally True in the file: this decides whether text leaves the PC, so a corrupt
-    or half-written file has to fail towards keeping it here.
-    """
-    try:
-        data = json.loads(_cloud_fallback_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError, AttributeError):
-        return False
-    return bool(isinstance(data, dict) and data.get("allow") is True)
+    return choice.local_model(LOCAL_MODEL)
 
 
 def _local_payload(messages: list[dict[str, Any]], *, stream: bool) -> dict[str, Any]:
@@ -963,15 +936,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     url, headers, model = _endpoint(CLOUD_MODEL)
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
-        try:
-            return _local(messages)
-        except httpx.HTTPError as exc:
-            if not allow_cloud_fallback():
-                raise
-            logger.warning(
-                "Local %s failed (%s); trying the cloud once", local_model(), exc
-            )
-            _OMNIROUTE_DOWN_UNTIL = 0.0
+        return _local(messages)
     body: dict[str, Any] = {
         "model": model,
         "messages": _signed(url, _unsigned(messages)),
@@ -1109,17 +1074,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
-        try:
-            return (yield from _local_stream(messages))
-        except httpx.HTTPError as exc:
-            # The marker is a few minutes old by the time a long local reply fails, so
-            # the cloud may be back. Without the switch the user is told no, as before.
-            if not allow_cloud_fallback():
-                raise
-            logger.warning(
-                "Local %s failed (%s); trying the cloud once", local_model(), exc
-            )
-            _OMNIROUTE_DOWN_UNTIL = 0.0
+        return (yield from _local_stream(messages))
     body = {
         "model": model_id,
         "messages": _signed(url, messages),
@@ -2773,7 +2728,7 @@ def ultron_diagnostics(request: Request) -> dict[str, Any]:
         "cloud_model": model,
         "cloud_auth_set": bool(auth) and auth != "Bearer",
         "local_url": LOCAL_URL,
-        "local_model": LOCAL_MODEL,
+        "local_model": local_model(),
         "vision_model": os.environ.get("ULTRON_VISION_MODEL", "").strip() or None,
         "ollama_host_env": os.environ.get("OLLAMA_HOST"),
         "version": _ultron_version(),
@@ -2853,27 +2808,6 @@ def _ollama_models() -> list[str] | None:
     return sorted(t["name"] for t in tags if isinstance(t, dict) and t.get("name"))
 
 
-class _CloudFallback(BaseModel):
-    allow: bool
-
-
-@ultron_router.get("/v1/ultron/cloud-fallback")
-def ultron_cloud_fallback(request: Request) -> dict[str, bool]:
-    """Whether an unanswered prompt may be sent to the cloud. Off by default."""
-    _check(request)
-    return {"allow": allow_cloud_fallback()}
-
-
-@ultron_router.post("/v1/ultron/cloud-fallback")
-def ultron_set_cloud_fallback(req: _CloudFallback, request: Request) -> dict[str, bool]:
-    _check(request, json_body=True)
-    path = _cloud_fallback_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"allow": req.allow}), encoding="utf-8")
-    logger.info("Cloud fallback %s", "allowed" if req.allow else "refused")
-    return {"allow": req.allow}
-
-
 @ultron_router.get("/v1/ultron/local-models")
 def ultron_local_models(request: Request) -> dict[str, Any]:
     """What Ollama has installed, and which one answers when the cloud can't."""
@@ -2903,9 +2837,9 @@ def ultron_local_model(req: _LocalModel, request: Request) -> dict[str, Any]:
         raise HTTPException(
             status_code=400, detail=f"{name} isn't installed. Run: ollama pull {name}"
         )
-    path = _local_model_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"model": name}), encoding="utf-8")
+    from ultron.core import local_model as choice
+
+    choice.save_local_model(name)
     logger.info("Local model set to %s", name)
     return {"model": name}
 
@@ -2913,8 +2847,10 @@ def ultron_local_model(req: _LocalModel, request: Request) -> dict[str, Any]:
 @ultron_router.delete("/v1/ultron/local-model")
 def ultron_local_model_reset(request: Request) -> dict[str, Any]:
     """Forget the choice, falling back to the launch default."""
+    from ultron.core import local_model as choice
+
     _check(request)
-    _local_model_file().unlink(missing_ok=True)
+    choice.clear_local_model()
     return {"model": local_model()}
 
 
@@ -3096,12 +3032,12 @@ def brain_mode(state: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     state = route_state() if state is None else state
     local = state["local"]
-    has_local = local is not None and has_model(local, LOCAL_MODEL)
+    has_local = local is not None and has_model(local, local_model())
     if state["direct"]:
         return {
             "mode": "hybrid" if has_local else "cloud",
             "provider": _provider_name(),
-            "local_model": LOCAL_MODEL if has_local else None,
+            "local_model": local_model() if has_local else None,
         }
     routed = state["routed"]
     if routed is not None:
@@ -3109,11 +3045,15 @@ def brain_mode(state: dict[str, Any] | None = None) -> dict[str, Any]:
             return {
                 "mode": "hybrid",
                 "provider": "OmniRoute",
-                "local_model": LOCAL_MODEL,
+                "local_model": local_model(),
             }
         return {"mode": "cloud", "provider": "OmniRoute", "local_model": None}
     if has_local:
-        return {"mode": "local", "provider": "Ollama", "local_model": LOCAL_MODEL}
+        return {
+            "mode": "local",
+            "provider": "Ollama",
+            "local_model": local_model(),
+        }
     return {"mode": "none", "provider": None, "local_model": None}
 
 
