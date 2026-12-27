@@ -9,12 +9,20 @@ export function isHindi(text: string): boolean {
   return deva > 0 && deva >= words.length / 3;
 }
 
+/** Is this sentence Arabic? One Arabic name in an English sentence doesn't make it Arabic. */
+export function isArabic(text: string): boolean {
+  const words = text.match(/[\p{L}\p{M}]+/gu) ?? [];
+  const arabic = words.filter((w) => /[\u0600-\u06ff]/.test(w)).length;
+  return arabic > 0 && arabic >= words.length / 3;
+}
+
 /** Added to the rules for one answer: the language of what was just said, so earlier talk in another one doesn't decide. */
 export function replyIn(said: string, lang: string): string {
   if (!/^en/.test(lang)) return ''; // Hindi and Portuguese are chosen in Settings
   const words = said.match(/[\p{L}\p{M}]+/gu) ?? [];
   if (!words.length) return '';
   const hinglish = said.match(HINGLISH)?.length ?? 0;
+  if (isArabic(said)) return ' The user just spoke Arabic: answer this in Sudanese Arabic dialect.';
   if (isHindi(said) || (hinglish >= 2 && hinglish >= words.length / 4) || (hinglish === 1 && words.length <= 3))
     return ' The user just spoke Hindi: answer this in simple Hindi, in Devanagari script.';
   if (words.some((w) => /[^\p{Script=Latin}\p{M}\u0900-\u097f]/u.test(w))) return ' Answer in the language of the user’s last message.';
