@@ -1,0 +1,14 @@
+{
+  "code": "ar",
+  "name": "Arabic (Sudanese)",
+  "script": "[\\u0600-\\u06ff]",
+  "tts_voice": "ar-SA-HamedNeural",
+  "yes": "أيوه|ايوه|أيوا|تمام|طيب|موافق|أكيد|اكيد|نفّذ|نفذ|اعملها|أرسل|ارسل|قدّام|قدام",
+  "yes_and": "أيوه|ايوه|تمام|طيب|موافق",
+  "no": "لا|لأ|ما عايز|ما داير|ألغي|الغي|إلغاء|وقف|أقيف|اقيف|خلاص بلاش",
+  "remember": "افتكر|اتذكر|ما تنسى|سجّل|سجل|دوّن|دون|خلي في بالك",
+  "forget": "انسى|امسح|احذف|شيل",
+  "remind": "ذكّرني|ذكرني|نبّهني|نبهني|صحّيني|صحيني|منبّه|منبه",
+  "latin_words": [],
+  "checked_by": "drafted for Saif, a native Sudanese Arabic speaker, to check every phrase before release"
+}
