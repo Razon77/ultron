@@ -292,7 +292,7 @@ const TEMPLATE_INSTRUCTIONS: Record<string, string> = {
 };
 
 function Tooltip({ text }: { text: string }) {
-  return <span className="inline-block ml-1 cursor-help" style={{ color: 'var(--color-text-tertiary)', fontSize: 10 }} title={text}>(?)</span>;
+  return <span className="inline-block ml-1 cursor-help" style={{ color: 'var(--color-text-tertiary)', fontSize: 10 }} title={tr(text)}>(?)</span>;
 }
 
 // ---------------------------------------------------------------------------

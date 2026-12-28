@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.8-sk.3',
+    items: [
+      ['Už žiadna zvyšná angličtina', 'The last English corners are Slovak too: the Settings menu and its subtitles, the Voice and language page, the greeting on the main screen, tooltips and the PC settings descriptions.'],
+    ],
+  },
+  {
     version: '1.0.8-sk.2',
     items: [
       ['Celé rozhranie po slovensky', 'The whole interface is in Slovak now: with Slovenčina chosen, every screen, button and message is Slovak on the phone and on the PC, not just the voice and the answers.'],

@@ -31,7 +31,8 @@ export function useBack(open: boolean, closeTop: () => void) {
 
 function greeting(name: string) {
   const h = new Date().getHours();
-  return `Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${name ? `, ${name}` : ''}`;
+  const hello = h < 12 ? tr("Good morning") : h < 18 ? tr("Good afternoon") : tr("Good evening");
+  return name ? `${hello}, ${name}` : hello;
 }
 
 const TEACH = tr("Let me teach you to");

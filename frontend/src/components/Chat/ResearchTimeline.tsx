@@ -45,7 +45,7 @@ function StatusLine({ text }: { text: string }) {
       className="text-xs leading-relaxed animate-pulse"
       style={{ color: 'var(--color-text-tertiary)' }}
     >
-      {text}…
+      {tr(text)}…
     </div>
   );
 }

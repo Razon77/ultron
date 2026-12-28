@@ -51,9 +51,43 @@ describe('ui language', () => {
 
   it('fills {params} in both languages', async () => {
     const ui = await loadUi('sk-SK');
-    expect(ui.tr('Version {version}', { version: '1.0.8' })).toContain('1.0.8');
-    const en = await loadUi('en-US');
-    expect(en.tr('Version {version}', { version: '1.0.8' })).toBe('Version 1.0.8');
+    expect(ui.tr('Version {version}', { version: '1.0.8' })).toBe('Verzia 1.0.8');
+    ui.setUiLang('en-US');
+    expect(ui.tr('Version {version}', { version: '1.0.8' })).toBe('Version 1.0.8');
+  });
+
+  it('translates the settings sections, HUD texts and greetings', async () => {
+    const { tr } = await loadUi('sk-SK');
+    // Settings menu sections (Jakub's screenshots after sk.2)
+    expect(tr('AI and keys')).toBe('AI a kľúče');
+    expect(tr('Your PC')).toBe('Tvoj PC');
+    expect(tr('Voice and language')).toBe('Hlas a jazyk');
+    expect(tr('Conversation')).toBe('Konverzácia');
+    expect(tr('Look and theme')).toBe('Vzhľad a téma');
+    expect(tr('Support Ultron')).toBe('Podpor Ultrona');
+    expect(tr('About and help')).toBe('O aplikácii a pomoc');
+    expect(tr('Voice')).toBe('Hlas');
+    expect(tr('Replies')).toBe('Odpovede');
+    expect(tr('Say “Ultron” to start')).toBe('Povedz „Ultron“ na spustenie');
+    expect(tr('Version {version}', { version: '1.0.8' })).toBe('Verzia 1.0.8');
+    expect(tr('Version {version} is ready for you', { version: '1.0.9' })).toBe('Verzia 1.0.9 je pre teba pripravená');
+    expect(tr('{style} replies, calls you {name}', { style: tr('Short'), name: 'sir' })).toBe('Krátke odpovede, oslovuje ťa „sir“');
+    // HUD
+    expect(tr('Tap the core to talk')).toBe('Ťukni na jadro a hovor');
+    expect(tr('Standalone')).toBe('Samostatný režim');
+    expect(tr('Ask about what you see')).toBeTruthy();
+    expect(tr('Ask about what you see')).not.toBe('Ask about what you see');
+    expect(tr('Pilot: I use your phone for you')).not.toBe('Pilot: I use your phone for you');
+    // Greetings by time of day
+    expect(tr('Good morning')).toBe('Dobré ráno');
+    expect(tr('Good afternoon')).toBe('Dobré popoludnie');
+    expect(tr('Good evening')).toBe('Dobrý večer');
+  });
+
+  it('keeps the composed English subtitles byte-identical in English mode', async () => {
+    const { tr } = await loadUi('en-US');
+    expect(tr('{style} replies, calls you {name}', { style: 'Short', name: 'sir' })).toBe('Short replies, calls you sir');
+    expect(tr('Version {version} is ready for you', { version: '1.0.6' })).toBe('Version 1.0.6 is ready for you');
   });
 
   it('falls back to the English original for untranslated keys', async () => {
@@ -87,7 +121,7 @@ function collectTrKeys(): Set<string> {
 
 describe('Slovak dictionary coverage', () => {
   it('covers the key screens', () => {
-    for (const k of ['Settings', 'Ask Ultron', 'Voice and language', 'AI and keys', 'About and help', 'Your PC', 'Look and theme', 'What’s new in', 'Got it', 'Stop', 'Send', 'Search', 'Dashboard', 'Agents', 'Logs']) {
+    for (const k of ['Settings', 'Ask Ultron', 'Voice and language', 'AI and keys', 'About and help', 'Your PC', 'Look and theme', 'What’s new in', 'Got it', 'Stop', 'Send', 'Search', 'Dashboard', 'Agents', 'Logs', 'Conversation', 'Support Ultron', 'Tap the core to talk', 'Standalone', 'Good morning', 'Good afternoon', 'Good evening', '{style} replies, calls you {name}', 'Version {version}']) {
       expect(SK_UI[k], k).toBeTruthy();
       expect(SK_UI[k], k).not.toBe(k);
     }

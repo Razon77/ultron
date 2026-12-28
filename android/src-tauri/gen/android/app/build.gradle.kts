@@ -23,8 +23,8 @@ android {
         minSdk = 24
         targetSdk = 37
         // Slovak fork of 1.0.8: its own version, higher code than the original 1.0.8.
-        versionCode = maxOf(tauriProperties.getProperty("tauri.android.versionCode", "1").toInt(), 1000802)
-        versionName = "1.0.8-sk.2"
+        versionCode = maxOf(tauriProperties.getProperty("tauri.android.versionCode", "1").toInt(), 1000803)
+        versionName = "1.0.8-sk.3"
     }
     buildTypes {
         getByName("debug") {

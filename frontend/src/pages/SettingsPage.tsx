@@ -494,7 +494,7 @@ export function SettingsPage() {
         <div className="flex flex-col gap-4">
           {/* Appearance */}
           <Section title={tr("Appearance")}>
-            <SettingRow label={tr("Ultron's look")} description="The orb, or the humanoid 3D hologram (Sentinel mode). Shown in the Ultron window. You can also just say “change to humanoid” or “back to the orb”.">
+            <SettingRow label={tr("Ultron's look")} description={tr("The orb, or the humanoid 3D hologram (Sentinel mode). Shown in the Ultron window. You can also just say “change to humanoid” or “back to the orb”.")}>
               <div className="flex gap-1 p-0.5 rounded-lg" style={{ background: 'var(--color-bg-secondary)' }}>
                 {[['orb', tr("Orb")], ['humanoid', tr("Humanoid")]].map(([value, label]) => (
                   <button
@@ -512,7 +512,7 @@ export function SettingsPage() {
                 ))}
               </div>
             </SettingRow>
-            <SettingRow label={tr("Theme")} description="Choose how Ultron looks">
+            <SettingRow label={tr("Theme")} description={tr("Choose how Ultron looks")}>
               <div className="flex gap-1 p-0.5 rounded-lg" style={{ background: 'var(--color-bg-secondary)' }}>
                 {themeOptions.map((opt) => {
                   const isActive = settings.theme === opt.value;
@@ -586,7 +586,7 @@ export function SettingsPage() {
                 </span>
               </div>
             </SettingRow>
-            <SettingRow label={tr("API URL")} description="Set if backend runs on a different port or host">
+            <SettingRow label={tr("API URL")} description={tr("Set if backend runs on a different port or host")}>
               <input
                 type="text"
                 value={settings.apiUrl}
@@ -600,7 +600,7 @@ export function SettingsPage() {
                 }}
               />
             </SettingRow>
-            <SettingRow label={tr("API key")} description="Required only if the server was started with an API key">
+            <SettingRow label={tr("API key")} description={tr("Required only if the server was started with an API key")}>
               <input
                 type="password"
                 value={settings.apiKey}
@@ -619,7 +619,7 @@ export function SettingsPage() {
 
           {/* Inference source */}
           <Section title={tr("Inference source")}>
-            <SettingRow label={tr("Source")} description="Where the app runs models. Applies after restart.">
+            <SettingRow label={tr("Source")} description={tr("Where the app runs models. Applies after restart.")}>
               <select
                 value={srcKind}
                 onChange={(e) => { setSrcKind(e.target.value as InferenceSource['kind']); setSrcMsg(''); }}
@@ -632,17 +632,17 @@ export function SettingsPage() {
             </SettingRow>
             {srcKind === 'custom' && (
               <>
-                <SettingRow label={tr("Server URL")} description="e.g. LM Studio: http://localhost:1234/v1">
+                <SettingRow label={tr("Server URL")} description={tr("e.g. LM Studio: http://localhost:1234/v1")}>
                   <input type="text" value={customHost} onChange={(e) => { setCustomHost(e.target.value); setSrcMsg(''); }} placeholder="http://localhost:1234/v1"
                     className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }} />
                 </SettingRow>
-                <SettingRow label={tr("Model")} description="Model id served by your endpoint">
+                <SettingRow label={tr("Model")} description={tr("Model id served by your endpoint")}>
                   <input type="text" value={customModel} onChange={(e) => { setCustomModel(e.target.value); setSrcMsg(''); }} placeholder="qwen2.5-7b-instruct"
                     className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }} />
                 </SettingRow>
-                <SettingRow label={tr("Server type")} description="OpenAI-compatible engine">
+                <SettingRow label={tr("Server type")} description={tr("OpenAI-compatible engine")}>
                   <select value={customEngine} onChange={(e) => { setCustomEngine(e.target.value); setSrcMsg(''); }}
                     className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
@@ -653,7 +653,7 @@ export function SettingsPage() {
                     <option value="mlx">{tr("MLX")}</option>
                   </select>
                 </SettingRow>
-                <SettingRow label={tr("API key (optional)")} description="Only if your server requires one">
+                <SettingRow label={tr("API key (optional)")} description={tr("Only if your server requires one")}>
                   <input type="password" value={customKey} onChange={(e) => { setCustomKey(e.target.value); setSrcMsg(''); }} placeholder={tr("leave blank if none")}
                     className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }} />
@@ -671,13 +671,13 @@ export function SettingsPage() {
 
           {/* Models */}
           <Section title={tr("Models")}>
-            <SettingRow label={tr("Local models (Ollama)")} description="Models available for local inference">
+            <SettingRow label={tr("Local models (Ollama)")} description={tr("Models available for local inference")}>
               <OllamaModelList />
             </SettingRow>
             <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
               {tr("Run")} <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull &lt;model-name&gt;</code> {tr("in your terminal to add more models")}
             </div>
-            <SettingRow label={tr("Cloud providers")} description="Green dot means API key is configured">
+            <SettingRow label={tr("Cloud providers")} description={tr("Green dot means API key is configured")}>
               <div className="flex flex-wrap gap-3">
                 <CloudProviderStatus label={tr("OpenAI")} keyName="OPENAI_API_KEY" />
                 <CloudProviderStatus label={tr("Anthropic")} keyName="ANTHROPIC_API_KEY" />
@@ -690,26 +690,26 @@ export function SettingsPage() {
 
           {/* API Keys */}
           <Section title={tr("API Keys")}>
-            <SettingRow label={tr("OpenAI")} description="GPT-4, GPT-3.5, etc.">
+            <SettingRow label={tr("OpenAI")} description={tr("GPT-4, GPT-3.5, etc.")}>
               <ApiKeyInput keyName="OPENAI_API_KEY" placeholder="sk-..." />
             </SettingRow>
-            <SettingRow label={tr("Anthropic")} description="Claude models">
+            <SettingRow label={tr("Anthropic")} description={tr("Claude models")}>
               <ApiKeyInput keyName="ANTHROPIC_API_KEY" placeholder="sk-ant-..." />
             </SettingRow>
-            <SettingRow label={tr("Google")} description="Gemini models">
+            <SettingRow label={tr("Google")} description={tr("Gemini models")}>
               <ApiKeyInput keyName="GEMINI_API_KEY" placeholder={tr("AI...")} />
             </SettingRow>
-            <SettingRow label={tr("OpenRouter")} description="Multi-provider routing">
+            <SettingRow label={tr("OpenRouter")} description={tr("Multi-provider routing")}>
               <ApiKeyInput keyName="OPENROUTER_API_KEY" placeholder="sk-or-..." />
             </SettingRow>
-            <SettingRow label={tr("Atlas Cloud")} description="Models routed through Atlas Cloud">
+            <SettingRow label={tr("Atlas Cloud")} description={tr("Models routed through Atlas Cloud")}>
               <ApiKeyInput keyName="ATLASCLOUD_API_KEY" placeholder={tr("Atlas Cloud API key")} />
             </SettingRow>
           </Section>
 
           {/* Tools */}
           <Section title={tr("Tools")}>
-            <SettingRow label={tr("Web Search")} description="Tavily key for web search tool">
+            <SettingRow label={tr("Web Search")} description={tr("Tavily key for web search tool")}>
               <ApiKeyInput keyName="TAVILY_API_KEY" placeholder="tvly-..." toolName="web_search" />
             </SettingRow>
           </Section>
@@ -717,7 +717,7 @@ export function SettingsPage() {
           {/* Memory */}
           <Section title={tr("Memory")}>
             <MemoryStatusRow status={memoryStatus} onRetry={() => { void refreshMemoryStatus(); }} />
-            <SettingRow label={tr("Use memory context")} description="Automatically inject relevant memories into conversations">
+            <SettingRow label={tr("Use memory context")} description={tr("Automatically inject relevant memories into conversations")}>
               <button
                 onClick={() => {
                   const next = !memoryEnabled;
@@ -739,7 +739,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label={tr("Memory backend")} description="Which retrieval engine to use">
+            <SettingRow label={tr("Memory backend")} description={tr("Which retrieval engine to use")}>
               <select
                 value={memoryBackend}
                 onChange={(e) => {
@@ -839,7 +839,7 @@ export function SettingsPage() {
 
           {/* Speech */}
           <Section title={tr("Speech")}>
-            <SettingRow label={tr("Speech-to-Text")} description="Enable microphone input for voice dictation">
+            <SettingRow label={tr("Speech-to-Text")} description={tr("Enable microphone input for voice dictation")}>
               <button
                 onClick={() => { updateSettings({ speechEnabled: !settings.speechEnabled }); showSaved(); }}
                 className="relative w-11 h-6 rounded-full transition-colors cursor-pointer"
@@ -856,7 +856,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label={tr("Text-to-Speech")} description="Show a read-aloud button on assistant replies">
+            <SettingRow label={tr("Text-to-Speech")} description={tr("Show a read-aloud button on assistant replies")}>
               <button
                 onClick={() => { updateSettings({ voiceOutputEnabled: !settings.voiceOutputEnabled }); showSaved(); }}
                 className="relative w-11 h-6 rounded-full transition-colors cursor-pointer"
@@ -873,7 +873,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label={tr("Speak replies automatically")} description="Read every assistant reply aloud as soon as it finishes">
+            <SettingRow label={tr("Speak replies automatically")} description={tr("Read every assistant reply aloud as soon as it finishes")}>
               <button
                 onClick={() => { updateSettings({ voiceAutoplay: !settings.voiceAutoplay }); showSaved(); }}
                 disabled={!settings.voiceOutputEnabled}
@@ -893,7 +893,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label={tr("Voice")} description="Backend and voice used for spoken replies">
+            <SettingRow label={tr("Voice")} description={tr("Backend and voice used for spoken replies")}>
               <div className="flex items-center gap-2">
                 <span
                   className="w-2 h-2 rounded-full"
@@ -908,7 +908,7 @@ export function SettingsPage() {
                 </span>
               </div>
             </SettingRow>
-            <SettingRow label={tr("Backend status")} description="Requires Whisper, Deepgram, or another speech backend">
+            <SettingRow label={tr("Backend status")} description={tr("Requires Whisper, Deepgram, or another speech backend")}>
               <div className="flex items-center gap-2">
                 <span
                   className="w-2 h-2 rounded-full"
@@ -956,7 +956,7 @@ export function SettingsPage() {
                 </button>
               </div>
             </SettingRow>
-            <SettingRow label={tr("Clear all data")} description="Permanently delete all conversations">
+            <SettingRow label={tr("Clear all data")} description={tr("Permanently delete all conversations")}>
               <button
                 onClick={handleClear}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
@@ -975,7 +975,7 @@ export function SettingsPage() {
 
           {/* Updates */}
           <Section title={tr("Updates")}>
-            <SettingRow label={tr("Auto-update")} description="Check for new desktop builds automatically every 30 minutes">
+            <SettingRow label={tr("Auto-update")} description={tr("Check for new desktop builds automatically every 30 minutes")}>
               <button
                 onClick={() => handleAutoUpdateToggle(!autoUpdateEnabled)}
                 className="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
@@ -990,7 +990,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label={tr("Check for updates")} description="Manually check for a new version right now">
+            <SettingRow label={tr("Check for updates")} description={tr("Manually check for a new version right now")}>
               <button
                 onClick={handleCheckNow}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"

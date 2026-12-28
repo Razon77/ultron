@@ -19,21 +19,21 @@ const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
 
-const TITLES: Record<SettingsPage, string> = {
+const makeTitles = (): Record<SettingsPage, string> => ({
   menu: tr("Settings"),
   ai: tr("AI and keys"),
   gemma: tr("Gemma on this phone"),
   other: tr("Another AI"),
   pc: tr("Your PC"),
-  voice: 'Voice and language',
+  voice: tr("Voice and language"),
   talk: tr("Conversation"),
   look: tr("Look and theme"),
   support: tr("Support Ultron"),
   about: tr("About and help"),
   help: tr("What you can say"),
   notes: tr("What’s new"),
-};
-const LANGS: Record<Settings['lang'], string> = {
+});
+const makeLangs = (): Record<Settings['lang'], string> => ({
   'en-IN': tr("English (India)"),
   'en-GB': tr("English (UK)"),
   'en-US': tr("English (US)"),
@@ -41,15 +41,15 @@ const LANGS: Record<Settings['lang'], string> = {
   'pt-BR': tr("Português (Brasil)"),
   'es-ES': tr("Español"),
   'sk-SK': tr("Slovenčina"),
-};
+});
 type LookId = Settings['orb'] | 'humanoid';
-const LOOKS: [LookId, string, string][] = [
+const makeLooks = (): [LookId, string, string][] => [
   ['neural', tr("Neural orb"), tr("The red orb that reacts to everything. Ultron’s own")],
   ['classic', tr("Web orb"), tr("A glowing web. Lighter, for older phones")],
   ['humanoid', tr("Humanoid"), tr("The hologram, full screen")],
 ];
 const lookOf = (s: Settings): LookId => (s.look === 'humanoid' ? 'humanoid' : s.orb);
-const HELP: [title: string, text: string, say?: string][] = [
+const makeHelp = (): [title: string, text: string, say?: string][] => [
   [tr("Talk to it"), tr("Tap the orb and speak, or type below."), tr("What’s the weather in Pune?")],
   [tr("Quick commands"), tr("Alarms, timers, music, volume, calls and opening apps work at once, without an AI key."), tr("Set a timer for 10 minutes")],
   [tr("Show it something"), tr("Tap the camera, point it at a menu, a plant or a page, and ask."), tr("Translate this")],
@@ -85,6 +85,10 @@ type Props = {
 
 export function PhoneSettings(p: Props) {
   const { page, onPage: go, settings: s, update, link } = p;
+  const TITLES = makeTitles();
+  const LANGS = makeLangs();
+  const LOOKS = makeLooks();
+  const HELP = makeHelp();
   const gemma = useGemma();
   const title = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLElement>(null);
@@ -110,17 +114,17 @@ export function PhoneSettings(p: Props) {
         {page === 'menu' && (
           <>
             <Card>
-              <Row icon={KeyRound} name="AI and keys" now={clouds.join(', ') || (gemma?.state === 'ready' ? tr("Gemma on this phone") : tr("Add a free key"))} onClick={() => go('ai')} />
-              <Row icon={Monitor} name="Your PC" now={link.standalone ? tr("Not used") : p.linked ? tr("Linked") : link.address && link.key ? tr("Not answering") : tr("Not linked yet")} onClick={() => go('pc')} />
+              <Row icon={KeyRound} name={tr("AI and keys")} now={clouds.join(', ') || (gemma?.state === 'ready' ? tr("Gemma on this phone") : tr("Add a free key"))} onClick={() => go('ai')} />
+              <Row icon={Monitor} name={tr("Your PC")} now={link.standalone ? tr("Not used") : p.linked ? tr("Linked") : link.address && link.key ? tr("Not answering") : tr("Not linked yet")} onClick={() => go('pc')} />
             </Card>
             <Card>
-              <Row icon={AudioLines} name="Voice and language" now={`${voiceName}, ${LANGS[s.lang]}`} onClick={() => go('voice')} />
-              <Row icon={MessageSquareText} name="Conversation" now={`${s.replyStyle === 'short' ? tr("Short") : tr("Detailed")} replies${s.callMe ? `, calls you ${s.callMe}` : ''}`} onClick={() => go('talk')} />
-              <Row icon={Palette} name="Look and theme" now={`${LOOKS.find(([l]) => l === lookOf(s))?.[1]}, ${p.accents[s.accent].label}`} onClick={() => go('look')} />
+              <Row icon={AudioLines} name={tr("Voice and language")} now={`${voiceName}, ${LANGS[s.lang]}`} onClick={() => go('voice')} />
+              <Row icon={MessageSquareText} name={tr("Conversation")} now={s.callMe ? tr("{style} replies, calls you {name}", { style: s.replyStyle === 'short' ? tr("Short") : tr("Detailed"), name: s.callMe }) : tr("{style} replies", { style: s.replyStyle === 'short' ? tr("Short") : tr("Detailed") })} onClick={() => go('talk')} />
+              <Row icon={Palette} name={tr("Look and theme")} now={`${LOOKS.find(([l]) => l === lookOf(s))?.[1]}, ${p.accents[s.accent].label}`} onClick={() => go('look')} />
             </Card>
             <Card>
-              <Row icon={Heart} name="Support Ultron" now={p.supporter ? `Thank you, ${p.supporter.who}` : tr("Ultron is free. Help keep it going")} onClick={() => go('support')} />
-              <Row icon={CircleHelp} name="About and help" now={found ? `Version ${found} is ready for you` : `Version ${version}`} dot={!!found} onClick={() => go('about')} />
+              <Row icon={Heart} name={tr("Support Ultron")} now={p.supporter ? tr("Thank you, {who}", { who: p.supporter.who }) : tr("Ultron is free. Help keep it going")} onClick={() => go('support')} />
+              <Row icon={CircleHelp} name={tr("About and help")} now={found ? tr("Version {version} is ready for you", { version: found }) : tr("Version {version}", { version })} dot={!!found} onClick={() => go('about')} />
             </Card>
           </>
         )}
@@ -129,8 +133,8 @@ export function PhoneSettings(p: Props) {
           <>
             <div className="pu ps-pu"><KeyStep link={link} onSave={p.onSave} /></div>
             <Card>
-              <Row name="Gemma on this phone" now={gemma?.state === 'ready' ? tr("Ready, works without internet") : tr("Private and free, no key. 2.5 GB")} onClick={() => go('gemma')} />
-              <Row name="Another AI" now={link.cloudKey ? tr("Key added") : tr("Any service with an OpenAI-style address")} onClick={() => go('other')} />
+              <Row name={tr("Gemma on this phone")} now={gemma?.state === 'ready' ? tr("Ready, works without internet") : tr("Private and free, no key. 2.5 GB")} onClick={() => go('gemma')} />
+              <Row name={tr("Another AI")} now={link.cloudKey ? tr("Key added") : tr("Any service with an OpenAI-style address")} onClick={() => go('other')} />
             </Card>
           </>
         )}
@@ -171,7 +175,7 @@ export function PhoneSettings(p: Props) {
               </label>
             )}
             {!p.linked ? (
-              <Pick name="Voice" now={male ? 'bm_george' : 'bf_emma'} from={[['bm_george', tr("Male")], ['bf_emma', tr("Female")]]} onPick={(v) => update({ kokoroVoice: v })} />
+              <Pick name={tr("Voice")} now={male ? 'bm_george' : 'bf_emma'} from={[['bm_george', tr("Male")], ['bf_emma', tr("Female")]]} onPick={(v) => update({ kokoroVoice: v })} />
             ) : s.engine === 'browser' ? (
               <label>
                 {tr("Voice")}
@@ -193,14 +197,14 @@ export function PhoneSettings(p: Props) {
               <input type="range" min="0.7" max="1.5" step="0.05" value={s.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
             </label>
             <Card>
-              <Switch name="Say “Ultron” to start" now="Follow-ups within 30 seconds don’t need it" on={s.wakeWord} onFlip={(on) => update({ wakeWord: on })} />
+              <Switch name={tr("Say “Ultron” to start")} now={tr("Follow-ups within 30 seconds don’t need it")} on={s.wakeWord} onFlip={(on) => update({ wakeWord: on })} />
             </Card>
           </>
         )}
 
         {page === 'talk' && (
           <>
-            <Pick name="Replies" now={s.replyStyle} from={[['short', tr("Short")], ['detailed', tr("Detailed")]]} onPick={(v) => update({ replyStyle: v })} />
+            <Pick name={tr("Replies")} now={s.replyStyle} from={[['short', tr("Short")], ['detailed', tr("Detailed")]]} onPick={(v) => update({ replyStyle: v })} />
             <label>
               {tr("Ultron calls you")}
               <input value={s.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
@@ -212,7 +216,7 @@ export function PhoneSettings(p: Props) {
             </label>
             {p.adhd !== null && (
               <Card>
-                <Switch name="ADHD mode" now="Short answers, the next step first, one step at a time. Kept on your PC" on={p.adhd} onFlip={p.onAdhd} />
+                <Switch name={tr("ADHD mode")} now={tr("Short answers, the next step first, one step at a time. Kept on your PC")} on={p.adhd} onFlip={p.onAdhd} />
               </Card>
             )}
           </>
@@ -249,8 +253,8 @@ export function PhoneSettings(p: Props) {
           <>
             <UpdateRow s={p.updates} />
             <Card>
-              <Row name="What’s new" now="What changed in each version" onClick={() => go('notes')} />
-              <Row name="What you can say" now="Examples for everything Ultron does" onClick={() => go('help')} />
+              <Row name={tr("What’s new")} now={tr("What changed in each version")} onClick={() => go('notes')} />
+              <Row name={tr("What you can say")} now={tr("Examples for everything Ultron does")} onClick={() => go('help')} />
             </Card>
             <Links from={[['problem', tr("Report a problem"), tr("Opens GitHub. Never post your AI keys")], ['privacy', tr("Privacy"), tr("What leaves your phone, and where it goes")], ['star', tr("Source code"), tr("Open source, by Nitish and contributors")]]} />
             <h3>{tr("Credits")}</h3>
