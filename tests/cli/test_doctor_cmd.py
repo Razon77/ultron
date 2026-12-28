@@ -635,6 +635,88 @@ class TestDoctorFixSafety:
         ) == ["qwen3:4b"]
 
 
+class TestDoctorUsesTheModelChosenInSettings:
+    """`local_model.json` wins over OMNIROUTE_LOCAL_FALLBACK in the brain, so doctor
+    must read and repair the same file: writing the variable reported a fix that
+    changed nothing the user would ever hear."""
+
+    def _chosen(self, tmp_path, monkeypatch, model="qwen3.5:2b"):
+        from ultron.core import local_model as choice
+
+        monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+        choice.save_local_model(model)
+        return tmp_path / choice.FILE_NAME
+
+    def test_the_check_reports_the_chosen_model_not_the_env_key(
+        self, monkeypatch, tmp_path
+    ):
+        from ultron.cli import doctor_cmd
+
+        chosen = self._chosen(tmp_path, monkeypatch)
+        monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+        monkeypatch.setattr(
+            "ultron.first_run.read_keys",
+            lambda: {"OMNIROUTE_LOCAL_FALLBACK": "installed:1b"},
+        )
+        monkeypatch.setattr(
+            "ultron.first_run.ollama_models", lambda url: ["installed:1b", "qwen3:4b"]
+        )
+        monkeypatch.setattr(doctor_cmd, "_model_capabilities", lambda url: {})
+
+        by_name = {r.name: r for r in doctor_cmd._check_local_model_problems()}
+
+        assert by_name["Local chat model"].status == "warn"
+        assert "qwen3.5:2b" in by_name["Local chat model"].message
+        assert chosen.exists()
+
+    def test_fix_rewrites_the_chosen_model_instead_of_the_env_key(
+        self, monkeypatch, tmp_path
+    ):
+        from ultron.cli import doctor_cmd
+        from ultron.core import local_model as choice
+
+        chosen = self._chosen(tmp_path, monkeypatch)
+        keys = {"OMNIROUTE_LOCAL_FALLBACK": "installed:1b"}
+        monkeypatch.setattr("ultron.first_run.read_keys", lambda: dict(keys))
+        monkeypatch.setattr(
+            "ultron.first_run.write_keys",
+            lambda values, path=None: keys.update(values),
+        )
+        monkeypatch.setattr("ultron.first_run.ollama_models", lambda url: ["qwen3:4b"])
+        monkeypatch.setattr(doctor_cmd, "_model_capabilities", lambda url: {})
+
+        applied = doctor_cmd._apply_fixes([])
+
+        assert json.loads(chosen.read_text(encoding="utf-8")) == {"model": "qwen3:4b"}
+        assert choice.local_model("qwen3.5:2b") == "qwen3:4b"
+        # The env key is not the setting in force, so it is left as it was.
+        assert keys["OMNIROUTE_LOCAL_FALLBACK"] == "installed:1b"
+        assert any(
+            "qwen3:4b" in c.message and "local_model.json" in c.message for c in applied
+        )
+
+    def test_without_a_choice_the_env_key_is_still_the_one_repaired(
+        self, monkeypatch, tmp_path
+    ):
+        from ultron.cli import doctor_cmd
+
+        monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+        keys = {"OMNIROUTE_LOCAL_FALLBACK": "gone:1b"}
+        monkeypatch.setattr("ultron.first_run.read_keys", lambda: dict(keys))
+        monkeypatch.setattr(
+            "ultron.first_run.write_keys",
+            lambda values, path=None: keys.update(values),
+        )
+        monkeypatch.setattr("ultron.first_run.ollama_models", lambda url: ["qwen3:4b"])
+        monkeypatch.setattr(doctor_cmd, "_model_capabilities", lambda url: {})
+
+        applied = doctor_cmd._apply_fixes([])
+
+        assert keys["OMNIROUTE_LOCAL_FALLBACK"] == "qwen3:4b"
+        assert not (tmp_path / "local_model.json").exists()
+        assert any("OMNIROUTE_LOCAL_FALLBACK" in c.message for c in applied)
+
+
 def _doctor_with(monkeypatch, checks):
     """Run `doctor` against a fixed set of checks, capturing the fix calls."""
     from ultron.cli import doctor_cmd

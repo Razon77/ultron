@@ -572,7 +572,7 @@ def _check_local_model_problems() -> List[CheckResult]:
 
     # 3. Selected local model(s) are actually installed.
     keys = _keys_env()
-    chat = keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
+    chat = _chosen_local_model() or keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
     vision = keys.get("ULTRON_VISION_MODEL", "").strip()
     for label, wanted in (("Local chat model", chat), ("Vision model", vision)):
         if not wanted:
@@ -586,9 +586,8 @@ def _check_local_model_problems() -> List[CheckResult]:
                     "warn",
                     f"'{wanted}' is not installed in Ollama at {url}",
                     details="Installed: " + ", ".join(models[:10]),
-                    fix=f"ultron doctor --try  (or: ollama pull {wanted}, or set "
-                    "OMNIROUTE_LOCAL_FALLBACK=<installed model> in "
-                    "~/.openjarvis/cloud-keys.env)",
+                    fix=f"ultron doctor --try  (or: ollama pull {wanted}, or "
+                    "choose an installed model in Settings)",
                 )
             )
     return results
@@ -697,6 +696,19 @@ def _run_all_checks(*, probe_remote: bool = False) -> List[CheckResult]:
     return checks
 
 
+def _chosen_local_model() -> str:
+    """The offline model chosen in Settings, or "" when nothing was chosen.
+
+    ``local_model.json`` (written by the HUD) wins over ``OMNIROUTE_LOCAL_FALLBACK``
+    in the brain, so doctor has to read it first or it reports and repairs a model
+    nothing uses. Callers add the launch default themselves, from the source they
+    already read (cloud-keys.env, the process environment).
+    """
+    from ultron.core import local_model as choice
+
+    return choice.chosen_local_model() or ""
+
+
 def _resolved_local_model(config: Any) -> str:
     """The local model Ultron would use right now (installed Ollama preferred)."""
     from ultron import first_run
@@ -704,7 +716,9 @@ def _resolved_local_model(config: Any) -> str:
     keys = _keys_env()
     url = first_run.ollama_url(keys.get("OLLAMA_HOST") or None)
     models = first_run.ollama_models(url) or []
-    preferred = keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
+    preferred = (
+        _chosen_local_model() or keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
+    )
     if preferred and first_run.has_model(models, preferred):
         return preferred
     vision = keys.get("ULTRON_VISION_MODEL", "").strip()
@@ -773,13 +787,24 @@ def _try_cloud(prompt: str = "Say OK in one word.") -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def _save_local_chat_model(model: str) -> None:
-    """Persist OMNIROUTE_LOCAL_FALLBACK in cloud-keys.env (keeping every other key)."""
-    from ultron import first_run
+def _save_local_chat_model(model: str) -> str:
+    """Remember *model* where it is read from, and say which setting changed.
 
+    A model chosen in Settings lives in ``local_model.json``, which wins over
+    ``OMNIROUTE_LOCAL_FALLBACK``: writing the variable then would report a fix that
+    changes nothing. With no choice saved, the variable is what the install uses,
+    so it is what gets repaired (cloud-keys.env keeps every other key).
+    """
+    from ultron import first_run
+    from ultron.core import local_model as choice
+
+    if choice.chosen_local_model():
+        choice.save_local_model(model)
+        return str(choice.local_model_file())
     keys = first_run.read_keys()
     keys["OMNIROUTE_LOCAL_FALLBACK"] = model
     first_run.write_keys(keys)
+    return "OMNIROUTE_LOCAL_FALLBACK"
 
 
 def _try_section(
@@ -829,20 +854,19 @@ def _try_section(
             choice = (choice or "").strip()
             if choice.isdigit() and 1 <= int(choice) <= len(installed):
                 new_model = installed[int(choice) - 1]
-                _save_local_chat_model(new_model)
+                where = _save_local_chat_model(new_model)
                 ok2, answer2 = _try_local(new_model)
                 if ok2:
                     results.append(
                         CheckResult(
                             "Local model test",
                             "ok",
-                            f"Switched OMNIROUTE_LOCAL_FALLBACK to {new_model}: "
-                            f"{answer2[:120]}",
+                            f"Switched to {new_model} ({where}): {answer2[:120]}",
                         )
                     )
                     say(
-                        f"  [green]✓[/green] Switched to {new_model}; answered: "
-                        f"{answer2[:120]}"
+                        f"  [green]✓[/green] Switched to {new_model} ({where}); "
+                        f"answered: {answer2[:120]}"
                     )
                     say("  Restart Ultron to use it: Start Ultron.cmd")
                 else:
@@ -917,8 +941,9 @@ def _apply_fixes(checks: List[CheckResult]) -> List[CheckResult]:
       - OLLAMA_HOST with a non-client value (e.g. 0.0.0.0): saved as the
         resolved URL in ~/.openjarvis/cloud-keys.env. The Windows user
         environment keeps whatever it had.
-      - A configured local chat model that isn't installed: switch
-        OMNIROUTE_LOCAL_FALLBACK to an installed model.
+      - A configured local chat model that isn't installed: switch it to an
+        installed model, in ``local_model.json`` when that is where the choice
+        lives, else in OMNIROUTE_LOCAL_FALLBACK.
     """
     from ultron import first_run
 
@@ -962,18 +987,19 @@ def _apply_fixes(checks: List[CheckResult]) -> List[CheckResult]:
     keys = first_run.read_keys()
     url = first_run.ollama_url(keys.get("OLLAMA_HOST") or raw_env)
     models = _chat_models(first_run.ollama_models(url) or [], _model_capabilities(url))
-    chat = keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
+    chat = _chosen_local_model() or keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
     if models and chat and not first_run.has_model(models, chat):
         new_model = models[0]
-        keys["OMNIROUTE_LOCAL_FALLBACK"] = new_model
-        first_run.write_keys(keys)
-        os.environ["OMNIROUTE_LOCAL_FALLBACK"] = new_model
+        where = _save_local_chat_model(new_model)
+        if where == "OMNIROUTE_LOCAL_FALLBACK":
+            # Only the variable needs the process copy updated; the file is read
+            # fresh every time it is used.
+            os.environ["OMNIROUTE_LOCAL_FALLBACK"] = new_model
         applied.append(
             CheckResult(
                 "Local chat model",
                 "ok",
-                f"Switched from '{chat}' to installed '{new_model}' "
-                "(OMNIROUTE_LOCAL_FALLBACK)",
+                f"Switched from '{chat}' to installed '{new_model}' ({where})",
             )
         )
     return applied
