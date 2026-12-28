@@ -14,7 +14,9 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Base64
 import android.webkit.WebView
+import androidx.activity.result.ActivityResult
 import app.tauri.PermissionState
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -28,9 +30,14 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 @InvokeArg
 class ListenArgs {
@@ -43,6 +50,16 @@ class SpeakArgs {
     var lang: String = "en-US"
     var male: Boolean = true
     var rate: Float = 1f
+    var voice: String = "bm_george"
+    var style: String = UltronVoiceFx.STYLE_JARVIS
+    var engine: String = "auto" // auto | custom | phone
+}
+
+@InvokeArg
+class WarmVoiceArgs {
+    var lang: String = "en-GB"
+    var voice: String = "bm_george"
+    var engine: String = "auto"
 }
 
 @InvokeArg
@@ -53,11 +70,16 @@ class QrArgs {
 
 /**
  * The phone's own ears and voice for the Ultron HUD (Android's WebView has no
- * Web Speech API). listen: one sentence via SpeechRecognizer. speak: Android
- * TextToSpeech, resolved when the sentence finishes. stop: cut both off.
- * qr: the text of a QR code in one camera picture (Android's web BarcodeDetector
- * needs a Google module many phones lack, and then silently finds nothing).
- * Nothing here talks to the network itself; Android's recognizer may.
+ * Web Speech API).
+ * - listen: one sentence via SpeechRecognizer.
+ * - speak: on-device neural TTS (Kokoro-82M / custom Piper .onnx via Sherpa-ONNX)
+ *   with JARVIS (clean British) and Ultron (deep metallic) DSP presets, falling back
+ *   to Android TextToSpeech (also with optional Ultron DSP) when the neural pack is
+ *   not installed or for languages outside the English Kokoro lexicon.
+ * - voiceget / voicestatus / voicedelete / voicewarm / voiceimport / voiceimportdelete:
+ *   manage the offline neural voice pack and user-imported custom .onnx voices.
+ * - stop: cut both listening and speaking off immediately.
+ * - qr: decode a QR code from one camera frame.
  */
 @TauriPlugin(
     permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")]
@@ -67,24 +89,32 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private var pending: Invoke? = null // the listen call still waiting for a sentence
     private var disconnects = 0 // error 11s in a row, without a sentence in between
     private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    @Volatile private var ttsReady = false
+    private val ttsInitLatch = CountDownLatch(1)
     private val chosen = ConcurrentHashMap<String, Voice>() // looked up once: a phone has hundreds of voices
     private val broken = ConcurrentHashMap.newKeySet<String>() // voices that failed since the app opened
     private val sentences = ConcurrentHashMap<String, Pair<SpeakArgs, Voice?>>() // what is being said, in which chosen voice
     @Volatile private var using: Voice? = null
     @Volatile private var onlineAgain = 0L // no internet: leave the online voices alone until then
     private val speaking = ConcurrentHashMap<String, Invoke>()
+    private val ttsLatches = ConcurrentHashMap<String, Pair<CountDownLatch, (Boolean) -> Unit>>()
+
+    private val neural by lazy { NeuralVoiceEngine(activity) }
+    private val speechExec = Executors.newSingleThreadExecutor()
+    private val ioExec = Executors.newSingleThreadExecutor()
+    private val speakGen = AtomicLong(0L)
 
     override fun load(webView: WebView) {
         tts = TextToSpeech(activity) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String) {}
-                override fun onDone(id: String) = finish(id)
+                override fun onDone(id: String) = finish(id, ok = true)
                 @Deprecated("Deprecated in Java")
                 override fun onError(id: String) = failed(id)
-                override fun onStop(id: String, interrupted: Boolean) = finish(id)
+                override fun onStop(id: String, interrupted: Boolean) = finish(id, ok = false)
             })
+            ttsInitLatch.countDown()
         }
     }
 
@@ -205,30 +235,93 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         return all.firstOrNull { it.name == best?.name }
     }
 
-    /** One sentence. A voice that turns out not to work is left out from then on, and the sentence said again. */
-    private fun say(id: String, args: SpeakArgs) {
-        val t = tts ?: return
+    private fun fallbackLocale(args: SpeakArgs): Locale =
+        if (args.lang.lowercase().startsWith("en") && NeuralVoiceRules.isBritishVoice(args.voice)) Locale.UK
+        else Locale.forLanguageTag(args.lang)
+
+    /** One sentence through Android TTS. A broken voice is skipped from then on and the line retried. */
+    private fun sayAndroid(id: String, args: SpeakArgs, gen: Long) {
+        val t = tts ?: return finish(id, ok = false)
         synchronized(speaking) {
-            choose(t, Locale.forLanguageTag(args.lang), args.male)
-            t.setSpeechRate(args.rate.coerceIn(0.5f, 2f))
+            if (speakGen.get() != gen) return finish(id, ok = false)
+            choose(t, fallbackLocale(args), args.male)
+            t.setSpeechRate(NeuralVoiceRules.effectiveRate(args.rate, args.style))
             sentences[id] = args to using
             if (t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) failed(id)
         }
     }
 
+    /**
+     * Render one sentence via Android TTS into a temporary WAV file, run UltronVoiceFx
+     * metallic DSP + silence trim, and play via AudioTrack. Returns false to fall back to tts.speak.
+     */
+    private fun speakAndroidWithFx(args: SpeakArgs, gen: Long): Boolean {
+        val t = tts ?: return false
+        val id = "fx-${UUID.randomUUID()}"
+        val wavFile = File(activity.cacheDir, "$id.wav")
+        val latch = CountDownLatch(1)
+        var synthOk = false
+        ttsLatches[id] = latch to { ok -> synthOk = ok }
+        return try {
+            val started = synchronized(speaking) {
+                if (speakGen.get() != gen) return true
+                choose(t, fallbackLocale(args), args.male)
+                t.setSpeechRate(NeuralVoiceRules.effectiveRate(args.rate, args.style))
+                t.synthesizeToFile(args.text, null, wavFile, id) == TextToSpeech.SUCCESS
+            }
+            if (!started) return false
+            latch.await(15, TimeUnit.SECONDS)
+            if (speakGen.get() != gen) return true
+            if (!synthOk || !wavFile.isFile || wavFile.length() < 44L) return false
+            val decoded = UltronVoiceFx.decodePcm16Wav(wavFile.readBytes()) ?: return false
+            val (samples, sr) = decoded
+            if (samples.isEmpty()) return false
+            val processed = UltronVoiceFx.process(samples, sr, args.style)
+            if (speakGen.get() != gen) return true
+            neural.playFloatPcm(processed, sr)
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            ttsLatches.remove(id)
+            wavFile.delete()
+        }
+    }
+
+    private fun speakAndroidBlocking(args: SpeakArgs, gen: Long) {
+        if (!ttsReady) runCatching { ttsInitLatch.await(1500, TimeUnit.MILLISECONDS) }
+        if (tts == null || !ttsReady || speakGen.get() != gen) return
+
+        // Even before downloading the neural voice pack (or for Hindi/Spanish/Portuguese),
+        // Ultron metallic preset runs the exact UltronVoiceFx filter on Android TTS audio.
+        if (UltronVoiceFx.styleAmount(args.style) > 0f && speakAndroidWithFx(args, gen)) return
+        if (speakGen.get() != gen) return
+
+        val id = UUID.randomUUID().toString()
+        val latch = CountDownLatch(1)
+        ttsLatches[id] = latch to {}
+        sayAndroid(id, args, gen)
+        runCatching { latch.await(60, TimeUnit.SECONDS) }
+        ttsLatches.remove(id)
+    }
+
     private fun failed(id: String) {
-        val (args, voice) = sentences.remove(id) ?: return finish(id)
-        if (voice == null || !speaking.containsKey(id)) return finish(id) // the usual voice failed too, or you stopped it
+        val (args, voice) = sentences.remove(id) ?: return finish(id, ok = false)
+        if (voice == null || !ttsLatches.containsKey(id)) return finish(id, ok = false)
         if (voice.isNetworkConnectionRequired) onlineAgain = System.currentTimeMillis() + 60_000
         else {
             broken.add(voice.name)
             chosen.values.removeAll { it.name == voice.name }
         }
-        say(id, args)
+        sayAndroid(id, args, speakGen.get())
     }
 
-    private fun finish(id: String) {
+    private fun finish(id: String, ok: Boolean) {
         sentences.remove(id)
+        ttsLatches.remove(id)?.let { (latch, cb) ->
+            cb(ok)
+            latch.countDown()
+        }
         speaking.remove(id)?.resolve()
     }
 
@@ -238,23 +331,116 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun speak(invoke: Invoke) {
         val args = invoke.parseArgs(SpeakArgs::class.java)
-        val t = tts
-        if (t == null || !ttsReady) {
-            invoke.reject("Text-to-speech is not ready")
-            return
-        }
+        val gen = speakGen.get()
         val id = UUID.randomUUID().toString()
         speaking[id] = invoke
-        say(id, args)
+        speechExec.execute {
+            try {
+                if (speakGen.get() != gen) return@execute
+                val spokeNeural = when (args.engine) {
+                    "phone" -> false
+                    "custom" -> neural.speak(args.text, args.voice, args.lang, args.male, args.rate, args.style, useCustom = true) ||
+                        neural.speak(args.text, args.voice, args.lang, args.male, args.rate, args.style, useCustom = false)
+                    else -> neural.speak(args.text, args.voice, args.lang, args.male, args.rate, args.style, useCustom = false)
+                }
+                if (!spokeNeural && speakGen.get() == gen) {
+                    speakAndroidBlocking(args, gen)
+                }
+            } finally {
+                speaking.remove(id)?.resolve()
+            }
+        }
+    }
+
+    @Command
+    fun voiceget(invoke: Invoke) {
+        ioExec.execute {
+            val err = neural.startDownload()
+            if (err != null) invoke.reject(err) else invoke.resolve()
+        }
+    }
+
+    @Command
+    fun voicestatus(invoke: Invoke) {
+        ioExec.execute {
+            val s = neural.status()
+            invoke.resolve(JSObject().apply {
+                put("state", s.state)
+                put("done", s.done)
+                put("sizeMb", s.sizeMb)
+                put("customReady", s.customReady)
+                put("customName", s.customName)
+                put("customKind", s.customKind)
+            })
+        }
+    }
+
+    @Command
+    fun voicedelete(invoke: Invoke) {
+        ioExec.execute {
+            neural.deletePack()
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun voicewarm(invoke: Invoke) {
+        val args = invoke.parseArgs(WarmVoiceArgs::class.java)
+        neural.warm(args.lang, args.voice, preferCustom = args.engine == "custom")
+        invoke.resolve()
+    }
+
+    /** Open Android's folder picker (no storage permissions needed) to import a custom .onnx voice. */
+    @Command
+    fun voiceimport(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(invoke, intent, "onVoiceFolderPicked")
+    }
+
+    @ActivityCallback
+    private fun onVoiceFolderPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            invoke.resolve(JSObject().apply { put("cancelled", true) })
+            return
+        }
+        ioExec.execute {
+            neural.importFromTree(uri)
+                .onSuccess { (name, kind) ->
+                    invoke.resolve(JSObject().apply {
+                        put("cancelled", false)
+                        put("name", name)
+                        put("kind", kind)
+                    })
+                }
+                .onFailure { err ->
+                    invoke.reject(err.message ?: "Could not import that voice folder.")
+                }
+        }
+    }
+
+    @Command
+    fun voiceimportdelete(invoke: Invoke) {
+        ioExec.execute {
+            neural.deleteCustom()
+            invoke.resolve()
+        }
     }
 
     @Command
     fun stop(invoke: Invoke) {
+        speakGen.incrementAndGet()
+        neural.stopPlayback()
         activity.runOnUiThread {
             recognizer?.cancel()
             answer(pending, "") // the page stops waiting too
         }
         tts?.stop()
+        ttsLatches.values.forEach { (latch, cb) -> cb(false); latch.countDown() }
+        ttsLatches.clear()
+        sentences.clear()
         speaking.values.forEach { it.resolve() }
         speaking.clear()
         invoke.resolve()
@@ -278,8 +464,12 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        speakGen.incrementAndGet()
         recognizer?.destroy()
         tts?.shutdown()
+        neural.release()
+        speechExec.shutdownNow()
+        ioExec.shutdownNow()
         super.onDestroy()
     }
 }

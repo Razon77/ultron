@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraCommand, askedLook, isBlack, lookCommand, shownLook, withImage } from './phone';
+import { cameraCommand, askedLook, isBlack, lookCommand, neuralSummary, shownLook, voiceSampleLine, withImage, type NeuralVoiceState } from './phone';
 
 describe('cameraCommand', () => {
   it.each([
@@ -97,4 +97,23 @@ it('draws the orb until the humanoid can be seen, and in the camera view', () =>
   expect(shownLook('humanoid', true, false)).toBe('humanoid');
   expect(shownLook('humanoid', true, true)).toBe('orb');
   expect(shownLook('orb', true, false)).toBe('orb');
+});
+
+describe('neural voice helpers', () => {
+  const base: NeuralVoiceState = { state: 'none', done: 0, sizeMb: 148, customReady: false, customName: '', customKind: '' };
+
+  it('builds JARVIS and Ultron voice preview lines', () => {
+    expect(voiceSampleLine('jarvis', 'sir')).toBe('Good evening, sir. All systems are online.');
+    expect(voiceSampleLine('jarvis', '')).toBe('Good evening, sir. All systems are online.');
+    expect(voiceSampleLine('ultron', 'Akul')).toBe('I am Ultron, Akul. All systems are online.');
+  });
+
+  it('summarizes offline neural voice states cleanly', () => {
+    expect(neuralSummary(base, 'auto')).toContain('148 MB');
+    expect(neuralSummary({ ...base, state: 'loading', done: 0.42 }, 'auto')).toBe('Downloading (42%)');
+    expect(neuralSummary({ ...base, state: 'checking', done: 1 }, 'auto')).toBe('Verifying download…');
+    expect(neuralSummary({ ...base, state: 'ready', done: 1 }, 'auto')).toBe('Ready · Offline (no Google voices)');
+    expect(neuralSummary({ ...base, state: 'ready', done: 1 }, 'phone')).toBe('Off (using phone voice)');
+    expect(neuralSummary({ ...base, customReady: true, customName: 'MyJarvis', customKind: 'vits' }, 'custom')).toBe('Custom: MyJarvis');
+  });
 });
