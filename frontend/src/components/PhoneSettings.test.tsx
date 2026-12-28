@@ -48,13 +48,13 @@ it('keeps every setting reachable', () => {
     ['other', ['API key', 'Model', 'API address']],
     ['pc', ['Standalone', 'Linked to my PC']],
     ['pc', ['Your PC answers with'], linked],
-    ['voice', ['Language you speak', 'Male', 'Female', 'Speaking speed', 'Say “Ultron” to start']],
+    ['voice', ['Language you speak', 'العربية (سوداني)', 'Español', 'Male', 'Female', 'Speaking speed', 'Say “Ultron” to start']],
     ['voice', ['Voice engine', 'Emma'], linked],
     ['talk', ['Replies', 'Ultron calls you', 'Who made it']],
     ['talk', ['ADHD mode'], linked],
     ['look', ['Neural orb', 'Web orb', 'Humanoid', 'aria-label="Violet"']],
     ['support', ['Supporter key', 'Support Ultron']],
-    ['about', ['Check for updates', 'What’s new', 'What you can say', 'Report a problem', 'Privacy', 'Source code', 'Credits', 'Reset settings']],
+    ['about', ['Check for updates', 'What’s new', 'What you can say', 'Report a problem', 'Privacy', 'Source code', 'Credits', '@mrashwathama on Instagram', 'Open projects', 'Reset settings']],
     ['notes', NOTES.map((n) => `Version ${n.version}`)],
   ];
   for (const [page, texts, more] of on) for (const t of texts) expect(html(page, more), page).toContain(t);

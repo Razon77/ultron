@@ -45,7 +45,7 @@ This fork retains the internal Python package name and settings path for compati
 > [Privacy](docs/product/PRIVACY.md) · [Terms](docs/product/TERMS.md) ·
 > [Release](docs/product/RELEASE.md)
 
-> 🎉 **New: Ultron is on your phone.** Ultron for Android 1.0.7 is out as a test version. **[Download the APK and see what's new](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.7-test)**
+> 🎉 **New: Ultron is on your phone.** Ultron for Android 1.0.8 is out as a test version. **[Download the APK and see what's new](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.8-test)**
 
 ### 📖 Setup guides: [💻 PC guide](docs/getting-started/voice-assistant.md) · [📱 Android guide](docs/getting-started/android.md) · [🇸🇩 دليل الويندوز بالعربي](docs/getting-started/windows-ar.md)
 
@@ -59,7 +59,7 @@ This fork retains the internal Python package name and settings path for compati
 [![Stars](https://img.shields.io/github/stars/codeWithNitish01/OpenUltron?style=social)](https://github.com/codeWithNitish01/OpenUltron/stargazers)
 [![License](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)](#on-your-pc-windows)
-[![Android](https://img.shields.io/badge/Android-test%20version%201.0.7-3DDC84)](#on-your-phone-android)
+[![Android](https://img.shields.io/badge/Android-test%20version%201.0.8-3DDC84)](#on-your-phone-android)
 [![Price](https://img.shields.io/badge/price-%240-brightgreen)](#is-it-really-free)
 
 **[⚡ Get it](#get-it)** · [What you can say](#what-you-can-say) · [All features](#everything-it-does) · [PC + phone together](#pc-and-phone-together) · [vs. Skydive](#pilot-vs-openai-skydive) · [Privacy](#privacy)
@@ -72,8 +72,8 @@ This fork retains the internal Python package name and settings path for compati
 
 | 💻 **PC (Windows 10/11)** | 📱 **Phone (Android)** |
 |---|---|
-| 1. Download the latest **`Ultron-windows-<version>.zip`** from [GitHub Releases](https://github.com/alkingking5034-coder/OpenUltron-/releases) | 1. Download [`Ultron-1.0.7-test-arm64.apk`](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.7-test) on your phone |
-| 2. Unzip it anywhere | 2. Open it and allow the install |
+| 1. Use the Windows archive **`Ultron-windows-<version>.zip`** from [the fork’s releases](https://github.com/alkingking5034-coder/OpenUltron-/releases), or install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js 22.22+](https://nodejs.org) | 1. Download [`Ultron-1.0.8-test-arm64.apk`](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.8-test) on your phone |
+| 2. Unzip the archive, or clone the repo and [install it](#on-your-pc-windows) | 2. Open it and allow the install |
 | 3. Double-click **`Start Ultron.cmd`** | 3. Pick how it thinks: your PC, a free AI key, or Google Gemma on the phone itself |
 | 4. Say **"Ultron, what's the weather?"** | 4. Tap the orb and ask **"What's the weather in Pune?"** |
 
@@ -145,7 +145,7 @@ You can use either one alone. If you have both, [link them](#pc-and-phone-togeth
 - **PC care.** System status, app usage, start-up apps, closing apps and clearing temporary files.
 - **Browser, files and clipboard.** It opens web pages, reads them, clicks and types in them, opens your files, and reads your clipboard when you ask.
 - **Telegram.** Send a text or a voice note from anywhere and get a voice reply.
-- **Languages.** English, Hindi and Brazilian Portuguese.
+- **Reply languages.** English, Hindi, Brazilian Portuguese, Spanish and Sudanese Arabic.
 - **The looks.** A floating orb on your desktop and a full-screen HUD. Prefer a face? Say *"humanoid mode"*.
 
 <div align="center">
@@ -219,7 +219,7 @@ Pilot looks at up to 8 screens per request. For a long job it stops and asks; sa
 
 ### On your phone (Android)
 
-1. On the phone, download `Ultron-1.0.7-test-arm64.apk` from the [release page](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.7-test), open it and allow the install. It's a test version, so Android will warn you that it isn't from the Play Store.
+1. On the phone, download `Ultron-1.0.8-test-arm64.apk` from the [release page](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.8-test), open it and allow the install. It's a test version, so Android will warn you that it isn't from the Play Store.
 2. Choose how Ultron should think: **Link my PC**, **AI key** (free from OpenRouter, NVIDIA or Google), or **On this phone** (Gemma, best with 6 GB of memory or more). You can add the others later.
 3. Tap the orb and talk, or type. The camera button is on the left.
 4. For Pilot, tap the crosshair and allow **Ultron Pilot** in Android's Accessibility settings. It switches itself off after 5 quiet minutes and when the phone locks.
@@ -288,7 +288,7 @@ uv sync --extra desktop --extra voice --extra ultron-desktop --extra browser --g
 cd frontend && npx -y npm@11.19.0 install && cd ..
 ```
 
-Drop `--group desktop-native` if you do not have Rust installed; everything still works, a little slower.
+Drop `--group desktop-native` if you do not have Rust installed. The voice assistant still works, but `ultron memory` (indexing and searching your documents) needs it. On Windows, Rust also needs the MSVC Build Tools.
 
 ## 2. Local LLM (Ollama)
 

@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { isHindi, replyIn } from './language';
+import { isArabic, isHindi, replyIn, replyLanguage } from './language';
 
 describe('isHindi (which voice reads it)', () => {
   it.each(['आज मौसम अच्छा है', 'YouTube Music खोल दिया, sir', 'नमस्ते'])('Hindi: %s', (t) => expect(isHindi(t)).toBe(true));
   it.each(['The word is नमस्ते, it means hello to you', 'Good morning, sir', '12:30', ''])('not Hindi: %s', (t) => expect(isHindi(t)).toBe(false));
+});
+
+describe('Arabic detection and the selected reply language', () => {
+  it('recognises Arabic without treating a single name as a language switch', () => {
+    expect(isArabic('يا جارفيس كم الساعة؟')).toBe(true);
+    expect(isArabic('Please remind سيف about the meeting tomorrow')).toBe(false);
+    expect(isArabic('١٢٣')).toBe(false);
+  });
+  it('keeps the selected language even when the input switches', () => {
+    expect(replyIn('يا جارفيس كم الساعة؟', 'en-GB')).toContain('language chosen in Settings');
+    expect(replyIn('What time is it?', 'ar-SD')).toBe('');
+    expect(replyIn('¿Cómo estás?', 'ar-SD')).toBe('');
+  });
 });
 
 describe('replyIn', () => {
@@ -18,4 +31,16 @@ describe('replyIn', () => {
     expect(replyIn('What is the weather?', 'pt-BR')).toBe('');
   });
   it('says nothing about numbers alone', () => expect(replyIn('12', 'en-IN')).toBe(''));
+});
+
+describe('replyLanguage (the language chosen in Settings)', () => {
+  it.each([['ar-SD', 'Sudanese Arabic'], ['es-ES', 'Spanish'], ['pt-BR', 'Brazilian Portuguese'], ['hi-IN', 'Hindi']])('%s, with Gemma too', (lang, name) => {
+    expect(replyLanguage(lang)).toContain(name);
+    expect(replyLanguage(lang, true)).toBe(replyLanguage(lang)); // Gemma answered Portuguese in English
+    expect(replyIn('¿Qué tiempo hace hoy?', lang)).toBe(''); // nothing pulls it back to English
+  });
+  it('English stays English', () => {
+    expect(replyLanguage('en-IN')).toContain('Reply in English.');
+    expect(replyLanguage('en-IN', true)).toContain('Reply in English,');
+  });
 });
