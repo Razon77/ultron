@@ -613,6 +613,41 @@ def test_nested_block_that_is_not_shared_is_left_out(respx_mock):
         _fetch_block_tree("ntn_fake", "page1")
 
 
+def test_rate_limited_requests_are_tried_again(respx_mock, monkeypatch):
+    from ultron.connectors import notion
+
+    waits: List[int] = []
+    monkeypatch.setattr(notion.time, "sleep", waits.append)
+    empty = httpx.Response(200, json={"results": [], "has_more": False})
+    api = "https://api.notion.com/v1"
+    limited = httpx.Response(429, headers={"Retry-After": "2"})
+
+    blocks = respx_mock.get(f"{api}/blocks/page1/children")
+    blocks.side_effect = [
+        limited,
+        httpx.Response(200, json={"results": [_text_block("text")], "has_more": False}),
+    ]
+    assert notion._fetch_block_tree("ntn_fake", "page1") == [_text_block("text")]
+    respx_mock.post(f"{api}/search").side_effect = [limited, empty]
+    assert notion._notion_api_search("ntn_fake")["results"] == []
+    query = respx_mock.post(f"{api}/databases/db1/query")
+    query.side_effect = [httpx.Response(429), empty]
+    assert notion._notion_api_query_database("ntn_fake", "db1")["results"] == []
+    assert waits == [2, 2, 5]
+
+
+def test_rate_limit_that_does_not_end_is_an_error(respx_mock, monkeypatch):
+    from ultron.connectors import notion
+
+    monkeypatch.setattr(notion.time, "sleep", lambda _: None)
+    route = respx_mock.get("https://api.notion.com/v1/blocks/page1/children").respond(
+        429, headers={"Retry-After": "1"}
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        notion._notion_api_get_blocks("ntn_fake", "page1")
+    assert route.call_count == 4
+
+
 @pytest.mark.parametrize("cursor", [None, "", "same-cursor"])
 def test_invalid_block_pagination_stops(respx_mock, cursor):
     from ultron.connectors.notion import _notion_api_get_blocks

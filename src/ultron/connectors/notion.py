@@ -11,6 +11,7 @@ and paste the generated token to authenticate.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 from textwrap import indent
 from typing import Any, Dict, Iterator, List, Optional
@@ -47,6 +48,29 @@ def _notion_headers(token: str) -> Dict[str, str]:
     }
 
 
+def _notion_request(
+    method: str, path: str, token: str, *, max_retries: int = 3, **kwargs: Any
+) -> Dict[str, Any]:
+    """Call the Notion API, waiting and trying again when it answers 429.
+
+    Notion allows about three requests per second on average. ``Retry-After``
+    says how many seconds to wait.
+    """
+    for attempt in range(max_retries + 1):
+        resp = httpx.request(
+            method,
+            f"{_NOTION_API_BASE}/{path}",
+            headers=_notion_headers(token),
+            timeout=30.0,
+            **kwargs,
+        )
+        if resp.status_code != 429 or attempt == max_retries:
+            break
+        time.sleep(int(resp.headers.get("Retry-After", "5")))
+    resp.raise_for_status()
+    return resp.json()
+
+
 def _notion_api_search(
     token: str,
     *,
@@ -72,14 +96,7 @@ def _notion_api_search(
     if cursor:
         body["start_cursor"] = cursor
 
-    resp = httpx.post(
-        f"{_NOTION_API_BASE}/search",
-        headers=_notion_headers(token),
-        json=body,
-        timeout=30.0,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    return _notion_request("POST", "search", token, json=body)
 
 
 def _notion_api_query_database(
@@ -110,14 +127,7 @@ def _notion_api_query_database(
     if cursor:
         body["start_cursor"] = cursor
 
-    resp = httpx.post(
-        f"{_NOTION_API_BASE}/databases/{database_id}/query",
-        headers=_notion_headers(token),
-        json=body,
-        timeout=30.0,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    return _notion_request("POST", f"databases/{database_id}/query", token, json=body)
 
 
 def _notion_api_get_blocks(token: str, block_id: str) -> List[Dict[str, Any]]:
@@ -139,14 +149,9 @@ def _notion_api_get_blocks(token: str, block_id: str) -> List[Dict[str, Any]]:
     params: Dict[str, Any] = {"page_size": 100}
     seen_cursors: set[str] = set()
     while True:
-        resp = httpx.get(
-            f"{_NOTION_API_BASE}/blocks/{block_id}/children",
-            headers=_notion_headers(token),
-            params=params,
-            timeout=30.0,
+        data = _notion_request(
+            "GET", f"blocks/{block_id}/children", token, params=params
         )
-        resp.raise_for_status()
-        data = resp.json()
         blocks.extend(data.get("results", []))
         if not data.get("has_more", False):
             return blocks
