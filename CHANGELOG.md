@@ -10,6 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Faster voice.** Hands-free with the local ears writes your sentence down while you
+pause, and answers as soon as it reads as finished instead of always waiting the full
+pause. The first words are spoken sooner.
+
+**Fixed:** short questions ("what time is it?") were ignored with the local ears.
+
+**Fixed:** quitting the desktop app left its server running, so the next launch attached
+to the old one.
+
 **Local Events connector (opt-in).** An events connector you enable yourself,
 with an explicit city setting (never automatic location). Pluggable providers:
 Ticketmaster, Eventbrite and SeatGeek with your own API keys, plus
@@ -77,6 +86,11 @@ once.
   `.terminal` files, and any file with the executable bit set, ask for a yes
   first, like `.exe` does.
 - The HUD skipped speaking sentences written only in Hindi (Devanagari) script.
+- Screen reading only saw the main monitor. Name another one ("what's on my second
+  monitor?") and Ultron now looks at that one.
+- On Windows and macOS, Ultron could refuse to start after a crash ("Another server is
+  already registered") when the system had given the old server's process number to
+  another program. `ultron stop` could also close that program.
 
 ## [1.1.0] - 2026-12-14 · Neural orb
 
