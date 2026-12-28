@@ -6,7 +6,7 @@ type PulseState = 'idle' | 'inferencing' | 'agent-active' | 'hidden';
 
 const PULSE_CONFIG: Record<Exclude<PulseState, 'hidden'>, { color: string; animation: string }> = {
   idle: {
-    color: 'color-mix(in srgb, var(--color-accent) 22%, transparent)',
+    color: 'transparent', // nothing at rest: the accent is for live state
     animation: 'none',
   },
   inferencing: {
@@ -14,7 +14,7 @@ const PULSE_CONFIG: Record<Exclude<PulseState, 'hidden'>, { color: string; anima
     animation: 'pulse-glow 2s ease-in-out infinite',
   },
   'agent-active': {
-    color: 'var(--color-accent-purple)',
+    color: 'var(--color-text-tertiary)',
     animation: 'pulse-travel 3s linear infinite',
   },
 };
