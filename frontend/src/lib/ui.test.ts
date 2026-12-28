@@ -58,7 +58,7 @@ describe('ui language', () => {
 
   it('translates the settings sections, HUD texts and greetings', async () => {
     const { tr } = await loadUi('sk-SK');
-    // Settings menu sections (Jakub's screenshots after sk.2)
+    // Settings menu sections (from sk.2 live-test screenshots)
     expect(tr('AI and keys')).toBe('AI a kľúče');
     expect(tr('Your PC')).toBe('Tvoj PC');
     expect(tr('Voice and language')).toBe('Hlas a jazyk');
