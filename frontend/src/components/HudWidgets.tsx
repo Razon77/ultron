@@ -258,8 +258,11 @@ export function ScratchWidget({ folded, onFold }: { folded: boolean; onFold: (id
 
 // ---------------------------------------------------------------- wordmark
 
-export type Wordmark = 'live' | 'clean' | 'capsule' | 'wide' | 'dotted' | 'hidden';
+export type Wordmark = 'auto' | 'live' | 'clean' | 'capsule' | 'wide' | 'dotted' | 'hidden';
+/** 'auto' spells a short name the original way, U·L·T·R·O·N; longer names would run too wide. */
+export const DOTTED_MAX = 8;
 export const WORDMARKS: ReadonlyArray<{ id: Wordmark; label: string }> = [
+  { id: 'auto', label: `Spaced capitals with dots when the name is ${DOTTED_MAX} letters or fewer, otherwise a live dot` },
   { id: 'live', label: 'Name with a live dot (grey at rest, crimson while busy)' },
   { id: 'clean', label: 'Name only' },
   { id: 'capsule', label: 'Monogram in a glass capsule' },
@@ -269,10 +272,18 @@ export const WORDMARKS: ReadonlyArray<{ id: Wordmark; label: string }> = [
 ];
 
 /** The name in the top-left corner, in the style picked in Settings -> Style. */
-export function Brand({ name, style, busy, big = false }: { name: string; style: Wordmark; busy: boolean; big?: boolean }) {
+export function Brand({ name, style: picked, busy, big = false }: { name: string; style: Wordmark; busy: boolean; big?: boolean }) {
+  const style: Exclude<Wordmark, 'auto'> = picked === 'auto' ? ([...name.trim()].length <= DOTTED_MAX ? 'dotted' : 'live') : picked;
   const cls = `jv-brand jv-brand-${style}${big ? ' jv-brand-big' : ''}`;
   if (style === 'hidden') return big ? <div className={cls.replace('hidden', 'live')}>{name}</div> : <h1 className="sr-only">{name}</h1>;
-  if (style === 'dotted') return <div className={cls} role="img" aria-label={name}>{[...name.toUpperCase()].join('·')}</div>;
+  if (style === 'dotted')
+    return (
+      <div className={cls} role="img" aria-label={name} data-busy={busy || undefined}>
+        {[...name.trim().toUpperCase()].map((ch, i) => (
+          <span key={i}>{i > 0 && <i className="jv-brand-sep" aria-hidden>·</i>}{ch === ' ' ? ' ' : ch}</span>
+        ))}
+      </div>
+    );
   if (style === 'wide') return <div className={cls}>{name.toUpperCase()}</div>;
   if (style === 'capsule')
     return (

@@ -127,6 +127,12 @@ export type Settings = {
   statusLine: 'problems' | 'always'; // the connections line under the wordmark
   motion: 'system' | 'reduced' | 'paused'; // the orb, hologram and scenes: follow Windows, slow, or still
   wordmark: Wordmark; // the name in the top-left corner
+  // Settings -> Accent in text: where the accent colour shows in writing, not only in the look
+  accentName: boolean; // the name in the corner
+  accentSpeaker: boolean; // "Ultron" above each of its lines in the transcript
+  accentTitles: boolean; // panel titles (Transcript, System, Now) and the Settings headings
+  accentStatus: boolean; // the status line while listening, thinking or speaking
+  accentSelection: boolean; // selected text and the text cursor
   name: string; // what Ultron is called: on screen, in its replies and as the wake word
   customStyle: string; // Settings -> Replies -> Write my own (100 words at most)
   sidebars: boolean; // show the side panels at all
@@ -156,7 +162,12 @@ const STYLE_DEFAULTS = {
   coreTone: 'deep',
   statusLine: 'problems',
   motion: 'system',
-  wordmark: 'live',
+  wordmark: 'auto',
+  accentName: true,
+  accentSpeaker: true,
+  accentTitles: true,
+  accentStatus: true,
+  accentSelection: true,
 } satisfies Partial<Settings>;
 
 const DEFAULTS: Settings = {
@@ -232,6 +243,8 @@ function loadSettings(): Settings {
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
     if (!WORDMARKS.some((w) => w.id === saved.wordmark)) delete saved.wordmark;
+    // Once: 'live' was only ever saved as the old default, so move it onto the new default (dotted when short).
+    if (!saved.brand2) Object.assign(saved, { brand2: true, ...(saved.wordmark === 'live' ? { wordmark: 'auto' } : {}) });
     if (typeof saved.name !== 'string' || !saved.name.trim()) delete saved.name;
     return { ...DEFAULTS, ...saved, dock: dockOf(saved.dock), dockOrder: orderOf(saved.dockOrder) };
   } catch {
@@ -2254,7 +2267,12 @@ export function UltronPage() {
   return (
     <div
       className={`jv ${settings.sidebars && !onPhone() && settings.dockOrder.some((id) => settings.dock[id] === 'top' || settings.dock[id] === 'bottom') ? 'jv-has-tb' : ''} ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${isScene(shown) ? 'jv-look-scene' : ''} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
-      style={{ '--acc': accent, '--on-acc': palette.onAccent } as React.CSSProperties}
+      style={{ '--acc': accent, '--acc-text': palette.text, '--on-acc': palette.onAccent } as React.CSSProperties}
+      data-acc-name={settings.accentName ? 'on' : undefined}
+      data-acc-speaker={settings.accentSpeaker ? 'on' : undefined}
+      data-acc-titles={settings.accentTitles ? 'on' : undefined}
+      data-acc-status={settings.accentStatus ? 'on' : undefined}
+      data-acc-selection={settings.accentSelection ? 'on' : undefined}
       data-palette={settings.palette}
       data-glass={settings.glass}
       data-glow={settings.glow ? 'on' : undefined}
@@ -2793,6 +2811,14 @@ export function UltronPage() {
                   {WORDMARKS.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
                 </select>
               </label>
+              <fieldset className="jv-style">
+                <legend>Accent colour in text</legend>
+                <label className="jv-check"><input type="checkbox" checked={settings.accentName} onChange={(e) => update({ accentName: e.target.checked })} /> Name in the corner</label>
+                <label className="jv-check"><input type="checkbox" checked={settings.accentSpeaker} onChange={(e) => update({ accentSpeaker: e.target.checked })} /> {settings.name || 'Ultron'}'s name above its lines</label>
+                <label className="jv-check"><input type="checkbox" checked={settings.accentTitles} onChange={(e) => update({ accentTitles: e.target.checked })} /> Panel and Settings titles</label>
+                <label className="jv-check"><input type="checkbox" checked={settings.accentStatus} onChange={(e) => update({ accentStatus: e.target.checked })} /> Status while listening, thinking or speaking</label>
+                <label className="jv-check"><input type="checkbox" checked={settings.accentSelection} onChange={(e) => update({ accentSelection: e.target.checked })} /> Selected text and the text cursor</label>
+              </fieldset>
               <label>
                 <span>Motion</span>
                 <Tip text="How much the orb, the hologram and the scenes move. Follow Windows slows them when Windows' animation effects are off.">
@@ -3639,6 +3665,17 @@ const CSS = `
 .jv[data-rings=always] .r3{animation:jv-rot 70s linear infinite}
 .jv[data-rings=always] .r4{animation:jv-rot 22s linear infinite reverse}
 .jv[data-rings=always] .r5{animation:jv-rot 30s linear infinite}
+/* ---- Settings -> Accent colour in text. --acc-text is the accent lifted to read on dark glass (about 6:1). */
+.jv-brand-dotted{display:inline-flex}.jv-brand-sep{font-style:normal;color:var(--faint)}
+.jv[data-acc-name=on] .jv-brand-live,.jv[data-acc-name=on] .jv-brand-clean,.jv[data-acc-name=on] .jv-brand-capsule,.jv[data-acc-name=on] .jv-brand-dotted{color:var(--acc-text)}
+.jv[data-acc-name=on] .jv-brand-wide{color:var(--acc-text)}
+.jv[data-acc-name=on] .jv-brand-sep{color:var(--text)}
+.jv[data-acc-speaker=on] .jv-ultron b{color:var(--acc-text)}
+.jv[data-acc-speaker=on] .jv-ultron{border-left-color:color-mix(in srgb,var(--acc) 55%,transparent)}
+.jv[data-acc-titles=on] .jv-panel h2,.jv[data-acc-titles=on] .jv-drawer h2,.jv[data-acc-titles=on] .jv-drawer legend,.jv[data-acc-titles=on] .jv-tools h3,.jv[data-acc-titles=on] .jv-fold{color:var(--acc-text)}
+.jv[data-acc-status=on].jv-listening .jv-status,.jv[data-acc-status=on].jv-thinking .jv-status,.jv[data-acc-status=on].jv-speaking .jv-status{color:var(--acc-text)}
+.jv[data-acc-selection=on] ::selection{background:color-mix(in srgb,var(--acc) 45%,transparent);color:var(--text)}
+.jv[data-acc-selection=on] input,.jv[data-acc-selection=on] textarea{caret-color:var(--acc-text)}
 @media (prefers-reduced-motion:reduce){
   .jv-rings g,.jv-dots,.jv-dot,.jv-pulse,.jv-voice-rec,.jv-spin{animation:none!important}
   .jv-scrim,.jv-drawer,.jv-feed li,.jv-checks li,.jv-sum{animation:none}

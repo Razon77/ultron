@@ -90,6 +90,8 @@ export type AccentPalette = {
   deep: RGB;
   /** a lighter, softer shade of the same hue (the hot centre of the orb) */
   hot: RGB;
+  /** the accent for small text on the HUD's dark glass: same hue, lightness at least 0.70 (about 6:1 on #0f0f0f) */
+  text: string;
   /** black or white, whichever reads better on the accent */
   onAccent: string;
   /** contrast of the accent against black */
@@ -108,11 +110,13 @@ export function accentPalette(input: string): AccentPalette {
   const hot = oklchToRgb(Math.min(0.92, L + 0.16), C0 * 0.6, H);
   const black: RGB = [0, 0, 0];
   const white: RGB = [255, 255, 255];
+  const text = toHex(oklchToRgb(Math.max(0.7, L), C0, H));
   return {
     hex,
     rgb,
     deep,
     hot,
+    text,
     onAccent: contrast(rgb, black) >= contrast(rgb, white) ? '#000000' : '#ffffff',
     onBlack: contrast(rgb, black),
     adjusted: hex.toLowerCase() !== toHex(picked).toLowerCase(),
