@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import first_run, voice_id
+from ultron import first_run, service_registry, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -268,12 +268,50 @@ def _spawn(what: str, cmd: list[str], out, cwd: Path) -> subprocess.Popen | None
             stdout=out,
             stderr=out,
             creationflags=NOWIN,
+            # The service ends when this tray does (ultron.parent_watch): no leftovers.
+            env={**os.environ, "ULTRON_PARENT_PID": str(os.getpid())},
         )
     except OSError as e:
         log.error("Could not start %s (%s): %s", what, cmd[0], e)
         return None
     _CHILDREN.append(proc)
+    try:  # recorded so a start after a crash stops exactly this process
+        service_registry.record_service(
+            HOME_DIR / service_registry.REGISTRY_FILE_NAME, what, proc.pid, ROOT
+        )
+    except Exception:  # the service runs either way
+        log.warning("Couldn't record %s for the next start", what, exc_info=True)
     return proc
+
+
+_SERVER: dict = {"proc": None}  # the server this tray started (None: someone else's)
+
+
+def _services_log():  # noqa: ANN202
+    return open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
+
+
+def _start_server(port: int, out) -> subprocess.Popen | None:  # noqa: ANN001
+    # The server runs straight from Ultron's own Python: `ultron gui` would start it
+    # through `uv`, which isn't installed everywhere ("uv is required"), so the HUD
+    # alone goes through `ultron gui --no-server`.
+    log.info("Starting Ultron server")
+    proc = _spawn(
+        "the Ultron server",
+        [*_ultron_cmd(), "serve", "--port", str(port)],
+        out,
+        ROOT,
+    )
+    _SERVER["proc"] = proc
+    return proc
+
+
+def _start_hud(port: int, out) -> subprocess.Popen | None:  # noqa: ANN001
+    log.info("Starting Ultron HUD")
+    hud_cmd = [*_ultron_cmd(), "gui", "--no-browser", "--no-server"]
+    hud_cmd += ["--api-port", str(port)]
+    hud_cmd += ["--frontend-port", str(HUD_PORT)]
+    return _spawn("the Ultron HUD", hud_cmd, out, ROOT)
 
 
 def ensure_services() -> list[str]:
@@ -284,7 +322,7 @@ def ensure_services() -> list[str]:
     and can say what is wrong."""
     global API, HUD, HUD_PORT
     problems: list[str] = []
-    out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
+    out = _services_log()
     want_omni = _uses_local_omniroute() and not _port_open(20128)
     if want_omni:
         omni = _omniroute_cmd()
@@ -320,28 +358,15 @@ def ensure_services() -> list[str]:
             port,
             HUD_PORT,
         )
-    # The server runs straight from Ultron's own Python: `ultron gui` would start it
-    # through `uv`, which isn't installed everywhere ("uv is required"), so the HUD
-    # alone goes through `ultron gui --no-server`.
     server = None
+    _SERVER["proc"] = None
     if not _port_open(port):
-        log.info("Starting Ultron server")
-        server = _spawn(
-            "the Ultron server",
-            [*_ultron_cmd(), "serve", "--port", str(port)],
-            out,
-            ROOT,
-        )
+        server = _start_server(port, out)
         if server is None:
             problems.append("The Ultron server didn't start")
             return problems
-    if not _is_hud(HUD_PORT):
-        log.info("Starting Ultron HUD")
-        hud_cmd = [*_ultron_cmd(), "gui", "--no-browser", "--no-server"]
-        hud_cmd += ["--api-port", str(port)]
-        hud_cmd += ["--frontend-port", str(HUD_PORT)]
-        if _spawn("the Ultron HUD", hud_cmd, out, ROOT) is None:
-            problems.append("The Ultron window (HUD) didn't start")
+    if not _is_hud(HUD_PORT) and _start_hud(port, out) is None:
+        problems.append("The Ultron window (HUD) didn't start")
     for _ in range(180):
         if server is not None and server.poll() is not None:
             log.error(
@@ -383,15 +408,202 @@ def stop_server() -> None:
 
 
 def stop_services() -> None:
+    """Stop the services this tray started. The server ends alone (_end_server):
+    apps it opened for the user keep running. The others (OmniRoute, the window
+    with its npm/Vite) open nothing for the user, so their children go too."""
     import psutil
 
-    for p in _CHILDREN:
+    for service_proc in _CHILDREN:
+        if service_proc is _SERVER["proc"]:
+            _end_server(service_proc)
+            continue
         try:
-            for c in psutil.Process(p.pid).children(recursive=True):
-                c.terminate()
-            p.terminate()
+            for child_process in psutil.Process(service_proc.pid).children(
+                recursive=True
+            ):
+                child_process.terminate()
+            service_proc.terminate()
         except psutil.Error:
             pass
+
+
+def _end_server(proc: subprocess.Popen) -> None:
+    """End the server this tray started, deaf or not: the venv's python.exe launcher
+    and the real Python under it (service_registry.service_processes). Programs the
+    server opened for the user keep running."""
+    import psutil
+
+    from ultron.service_registry import service_processes
+
+    try:
+        server_processes = service_processes(psutil.Process(proc.pid))
+    except psutil.Error:
+        return
+    for server_process in server_processes:
+        try:
+            server_process.terminate()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(server_processes, timeout=10)
+
+
+class ServerMonitor:
+    """Keeps the server this tray started running: when it exits, or stops answering
+    for about 30 s (alive but deaf), the tray restarts it and says so. After two
+    failed restarts in 10 minutes it stops trying until "Restart server" is clicked.
+    A server someone else started is only reported, never stopped."""
+
+    EVERY_S = 5
+    FAILS = 6  # checks in a row: about 30 s
+    WAIT_S = 60  # for a restarted server to answer
+    GIVE_UP = 2  # failed restarts within 10 minutes
+
+    def __init__(self, app) -> None:  # noqa: ANN001
+        self.app = app
+        self.fails = 0
+        self.failed_at: list[float] = []
+        self.gave_up = False
+        self.reported = False
+        self.lock = threading.Lock()
+
+    def healthy(self) -> bool:
+        """Does the server answer /health within 3 s?"""
+        try:
+            return httpx.get(f"{API}/health", timeout=3).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    def check(self) -> None:
+        """One check: restart the server when it has stopped or went deaf."""
+        proc = _SERVER["proc"]
+        if self.gave_up:
+            return
+        exited = proc is not None and proc.poll() is not None
+        if not exited and self.healthy():
+            self.fails = self.reported = 0
+            return
+        self.fails += 1
+        if proc is None:  # someone else's server: say so once, never touch it
+            if self.fails >= self.FAILS and not self.reported:
+                self.reported = True
+                log.warning(
+                    "The Ultron server (not started by this tray) isn't answering"
+                )
+                self.app.notify("Ultron's server isn't answering.")
+            return
+        if exited or self.fails >= self.FAILS:
+            self.restart("stopped" if exited else "stopped answering")
+
+    def restart(self, why: str) -> bool:
+        """Stop the server, start it again and wait up to WAIT_S for it to
+        answer, telling the user before and after. True when it is back; after
+        GIVE_UP failures in 10 minutes it gives up until restart_now()."""
+        with self.lock:
+            log.warning("The Ultron server %s; restarting it", why)
+            self.app.notify("Ultron's server stopped; restarting it.")
+            self.app.set_state("starting")
+            if _SERVER["proc"] is not None:
+                _end_server(_SERVER["proc"])
+            stop_server()  # anything of Ultron's still on the port
+            port = int(API.rsplit(":", 1)[1])
+            out = _services_log()
+            proc = _start_server(port, out)
+            self.fails = 0
+            if proc is not None and self._answers(proc, port):
+                if not _is_hud(HUD_PORT):  # the window closes when its server is gone
+                    _start_hud(port, out)
+                log.info("The Ultron server is back")
+                self.app.set_state("idle")
+                self.app.notify("Ultron's server is back.")
+                return True
+            now = time.time()
+            self.failed_at = [t for t in self.failed_at if now - t < 600] + [now]
+            if len(self.failed_at) >= self.GIVE_UP:
+                self.gave_up = True
+                log.error(
+                    "The Ultron server didn't come back; waiting for 'Restart server'"
+                )
+                self.app.set_state("failed")
+                self.app.notify(
+                    "Ultron's server didn't come back. Try 'Restart server' in the "
+                    "tray menu; details are in desktop-services.log."
+                )
+            return False
+
+    def _answers(self, proc: subprocess.Popen, port: int) -> bool:
+        for _ in range(self.WAIT_S):
+            if proc.poll() is not None:
+                return False
+            if _port_open(port) and self.healthy():
+                return True
+            time.sleep(1)
+        return False
+
+    def restart_now(self) -> None:
+        """The tray's "Restart server": try again, whatever happened before."""
+        self.gave_up = False
+        self.failed_at = []
+        threading.Thread(
+            target=self.restart, args=("was restarted from the tray",), daemon=True
+        ).start()
+
+    def run(self) -> None:
+        """The monitor thread: check() every EVERY_S seconds, for the app's life."""
+        while True:
+            time.sleep(self.EVERY_S)
+            try:
+                self.check()
+            except Exception:
+                log.exception("Checking the Ultron server failed")
+
+
+# Written at start, removed on every clean exit: left behind, the app crashed.
+RUNNING = HOME_DIR / "desktop.running"
+
+
+def mark_running() -> None:
+    """Write RUNNING (this pid, start time). Left behind with a dead pid, it
+    tells the launcher that Ultron crashed."""
+    try:
+        RUNNING.write_text(
+            json.dumps({"pid": os.getpid(), "started": time.time()}), "utf-8"
+        )
+    except OSError:
+        log.warning("Couldn't write %s", RUNNING)
+
+
+def clear_running() -> None:
+    """Remove RUNNING: a clean exit (Quit, a restart, or a failed start)."""
+    try:
+        RUNNING.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+# Windows asks each window before signing out or shutting down, then ends it.
+WM_QUERYENDSESSION = 0x0011
+WM_ENDSESSION = 0x0016
+
+
+def clear_running_at_session_end(icon) -> None:  # noqa: ANN001
+    """Sign-out and shutdown end the tray without a clean exit. Remove RUNNING when
+    Windows says the session ends, so the next start doesn't report a crash. Uses
+    the hidden window pystray's tray icon already has (its message handlers)."""
+    message_handlers = getattr(icon, "_message_handlers", None)
+    if not IS_WIN or not isinstance(message_handlers, dict):
+        return
+
+    def allow_session_end(wparam: int, lparam: int) -> int:
+        return 1  # never hold up the sign-out or shutdown
+
+    def on_session_end(wparam: int, lparam: int) -> int:
+        if wparam:  # the session really ends (not cancelled by another app)
+            log.info("Windows session ends: Ultron stops with it")
+            clear_running()
+        return 0
+
+    message_handlers[WM_QUERYENDSESSION] = allow_session_end
+    message_handlers[WM_ENDSESSION] = on_session_end
 
 
 def set_autostart(on: bool) -> None:
@@ -1395,6 +1607,7 @@ class UltronApp:
         self.s = load_settings()
         self.mouth = Mouth(self.s)
         self.brain = Brain(self.mouth)
+        self.server_monitor = ServerMonitor(self)
         self.ears = Ears(self)
         self.hud_listening = False
         self.pilot = ""  # Pilot mode's status while it is on ("" = off)
@@ -1479,16 +1692,17 @@ class UltronApp:
             time.sleep(1 if vision or self.pilot else 2)
 
     def _restart(self) -> None:
-        """Finish speaking, stop the services this app started, and exit: the watchdog
-        starts a fresh copy, which starts the server again on the current code.
-        ponytail: a server this app didn't start keeps running its old code."""
+        """Finish speaking, stop the services this app started, start a fresh copy
+        (which starts the server again on the current code) and exit."""
         end = time.time() + 15
         while self.mouth.speaking and time.time() < end:
             time.sleep(0.2)
         log.info("Restarting on request")
         stop_services()
         stop_server()
-        os._exit(3)  # nonzero: the watchdog restarts us
+        start_successor()
+        clear_running()
+        os._exit(0)
 
     def _set_pilot(self, on: bool) -> None:
         try:
@@ -1566,13 +1780,14 @@ class UltronApp:
                 lambda *_: self._set_pilot(not self.pilot),
                 checked=lambda _i: bool(self.pilot),
             ),
-            pystray.Menu.SEPARATOR,
             Item(
                 "Support Ultron",
                 lambda *_: webbrowser.open(
                     "https://github.com/codeWithNitish01/OpenUltron#support-ultron"
                 ),
             ),
+            pystray.Menu.SEPARATOR,
+            Item("Restart server", lambda *_: self.server_monitor.restart_now()),
             Item("Quit Ultron", self.quit),
         )
 
@@ -1600,6 +1815,7 @@ class UltronApp:
     def quit(self, icon, _item) -> None:
         self.mouth.stop()
         stop_services()
+        clear_running()
         self.done = True
         icon.stop()
 
@@ -1629,6 +1845,9 @@ class UltronApp:
             return
         if problems:
             self.notify(". ".join(problems) + ".")
+        threading.Thread(
+            target=self.server_monitor.run, daemon=True, name="ultron-server-monitor"
+        ).start()
         # Online as soon as the brain answers; the voice models keep loading in the background.
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
@@ -1647,6 +1866,7 @@ class UltronApp:
             "Ultron: starting up",
             self.menu(),
         )
+        clear_running_at_session_end(self.icon)
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         (widget or Widget(self)).run()
@@ -1657,27 +1877,33 @@ class UltronApp:
             os._exit(0)
 
 
-def watchdog() -> None:
-    """Run the app in a child process and start it again if it crashes.
-
-    The audio and tray libraries are native code; a crash there (Windows heap corruption)
-    can't be caught in Python. Quit from the tray exits with 0 and ends this too.
-    """
-    args = [a for a in sys.argv[1:] if a != "--child"]
-    crashes: list[float] = []
-    while True:
-        rc = subprocess.call(
-            [sys.executable, "-m", "ultron.ultron_desktop", "--child", *args]
+def start_successor() -> None:
+    """A fresh copy of the app, which waits for this one to end ("restart yourself")."""
+    args = [a for a in sys.argv[1:] if a not in ("--child", "--open")]
+    if "--after" in args:  # this copy's own --after <pid>
+        i = args.index("--after")
+        del args[i : i + 2]
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    exe = str(pythonw if pythonw.exists() else sys.executable)
+    try:
+        subprocess.Popen(  # nosemgrep
+            [exe, "-m", "ultron.ultron_desktop", "--after", str(os.getpid()), *args],
+            cwd=ROOT,
+            creationflags=NOWIN | getattr(subprocess, "DETACHED_PROCESS", 0),
+            start_new_session=not IS_WIN,  # Linux: not tied to the copy that exits
         )
-        if rc == 0:
-            return
-        now = time.time()
-        crashes = [t for t in crashes if now - t < 300] + [now]
-        log.error("Ultron desktop exited with code %#x; restarting", rc & 0xFFFFFFFF)
-        if len(crashes) > 5:  # crashing over and over: stop instead of looping forever
-            log.error("Ultron desktop keeps crashing; giving up")
-            return
-        time.sleep(3)
+    except OSError as e:
+        log.error("Couldn't start a new copy of Ultron: %s", e)
+
+
+def wait_for(pid: int, timeout: float = 15) -> None:
+    """Wait for the copy that is restarting into this one to end."""
+    import psutil
+
+    try:
+        psutil.Process(pid).wait(timeout)
+    except (psutil.Error, psutil.TimeoutExpired):
+        pass
 
 
 _LOCK: list = []  # Linux: the open lock file, held while the app runs
@@ -1708,9 +1934,12 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # no line per 4-second poll
-    if "--child" not in sys.argv:
-        watchdog()
-        return
+    # No watchdog: this process is Ultron. Its services end with it (parent_watch),
+    # and after a crash it stays stopped; the next start says so (launcher).
+    if "--after" in sys.argv:  # "restart yourself": the old copy is finishing
+        i = sys.argv.index("--after")
+        if i + 1 < len(sys.argv) and sys.argv[i + 1].isdigit():
+            wait_for(int(sys.argv[i + 1]))
     # One copy only (a second one would answer every question twice).
     if already_running():
         if "--open" in sys.argv:  # already running: the shortcut just opens the window
@@ -1722,12 +1951,21 @@ def main() -> None:
     except Exception:
         pass
     load_env()
+    registry_path = HOME_DIR / service_registry.REGISTRY_FILE_NAME
+    # Started at sign-in, the launcher didn't run: stop an earlier run's services here.
+    if service_registry.stop_recorded_services(registry_path, ROOT):
+        log.info("Stopped services an earlier run left behind")
+    service_registry.start_registry(registry_path, os.getpid(), ROOT)
+    mark_running()
     open_hud()  # always show the window with the orb, also after a restart
     try:
         UltronApp().run()
     except Exception:
         log.exception("Ultron desktop crashed")
+        stop_services()
+        clear_running()
         raise
+    clear_running()
 
 
 if __name__ == "__main__":

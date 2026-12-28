@@ -72,8 +72,27 @@ both append each exchange to `~/.openjarvis/ultron_history.jsonl`, and the HUD
 opens where you left off. Each line has an id, so a retried upload is stored
 once.
 
+### Changed
+
+- **No watchdog: the tray is Ultron.** Quitting from the tray, ending it in Task
+  Manager, or a crash now ends Ultron, and nothing starts it again behind your
+  back. The server and the window (with its Vite) end with it in every case; Quit
+  also stops OmniRoute. After a crash, the next `Start Ultron.cmd` says so and
+  shows the last lines of `desktop.log`; shutting down or signing out of Windows
+  is not reported as a crash. "Ultron, restart yourself" still works: it starts a
+  fresh copy.
+
 ### Fixed
 
+- Ultron's services stayed behind after the tray crashed, holding ports 8000 and
+  5173; a later Quit didn't stop them. Each service now ends when its tray does,
+  and the next start stops what an earlier run left behind: only the processes
+  that run's tray recorded (same pid and start time, same install), never another
+  program. Restarting a stuck server ends only the server, not apps it opened.
+- A server that stopped, or stayed alive but stopped answering, went unnoticed:
+  Ultron just stopped replying. The tray now checks it every 5 seconds, restarts it
+  after about 30 seconds without an answer and says so; after two failed restarts
+  it waits for **Restart server** in the tray menu.
 - On macOS, "open Chrome" (and any other app) failed with `module 'os' has no
   attribute 'startfile'`. Installed apps are now opened with `open`, and any
   installed app can be opened by name without a model call.

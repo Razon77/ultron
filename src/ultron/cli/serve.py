@@ -852,9 +852,10 @@ def serve(
     # A paired phone keeps its address when Ultron's port changed since last time.
     import threading
 
+    from ultron.parent_watch import watch_parent
     from ultron.phone_link import follow_port
     from ultron.server.daemon import run_server
 
     threading.Thread(target=follow_port, args=(bind_port,), daemon=True).start()
-
+    watch_parent()  # started by the Ultron tray: end with it, never stay behind
     run_server(app, host=bind_host, port=bind_port, log_level="info")

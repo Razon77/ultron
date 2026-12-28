@@ -948,3 +948,89 @@ def test_a_failed_shortcut_exits_nonzero_with_the_reason(profile, written):
     written["error"] = "denied"
 
     assert launcher.main(["--shortcut"]) == 1
+
+
+# -- after a crash: say so, and stop what that run left behind ----------------------
+
+
+def _marker_since_boot(marker, pid):
+    """A desktop.running marker written a minute after the PC started."""
+    import psutil
+
+    started = psutil.boot_time() + 60
+    marker.write_text(f'{{"pid": {pid}, "started": {started}}}', "utf-8")
+
+
+def test_a_left_marker_with_a_dead_pid_means_a_crash(tmp_path):
+    marker = tmp_path / "desktop.running"
+    _marker_since_boot(marker, 999999999)
+    assert launcher.last_crash(marker)
+    assert not marker.exists()  # said once
+    assert launcher.last_crash(marker) is None
+
+
+def test_no_marker_after_a_clean_exit(tmp_path):
+    assert launcher.last_crash(tmp_path / "desktop.running") is None
+
+
+def test_a_running_tray_is_not_a_crash(tmp_path, monkeypatch):
+    import os
+
+    import psutil
+
+    marker = tmp_path / "desktop.running"
+    _marker_since_boot(marker, os.getpid())
+    monkeypatch.setattr(
+        psutil.Process,
+        "cmdline",
+        lambda self: ["pythonw", "-m", "ultron.ultron_desktop"],
+    )
+    assert launcher.last_crash(marker) is None and marker.exists()
+
+
+def test_a_marker_from_before_the_pc_started_is_no_crash(tmp_path):
+    """Shutting down Windows ends the tray without a clean exit: not a crash."""
+    import psutil
+
+    marker = tmp_path / "desktop.running"
+    before_boot = psutil.boot_time() - 3600
+    marker.write_text(f'{{"pid": 999999999, "started": {before_boot}}}', "utf-8")
+    assert launcher.last_crash(marker) is None
+    assert not marker.exists()
+
+
+def test_leftovers_are_only_what_this_install_recorded(tmp_path, monkeypatch):
+    from ultron import service_registry
+    from ultron.cli import gui_cmd
+
+    stop_calls = []
+    monkeypatch.setattr(launcher, "get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        service_registry,
+        "stop_recorded_services",
+        lambda path, root: stop_calls.append((path, root)) or 1,
+    )
+    monkeypatch.setattr(gui_cmd, "stop_frontend", lambda: None)
+    assert launcher.stop_leftovers()
+    assert stop_calls == [
+        (tmp_path / service_registry.REGISTRY_FILE_NAME, launcher.ROOT)
+    ]
+
+
+def test_a_frontend_of_unclear_ownership_is_left_running(tmp_path, monkeypatch):
+    import click
+
+    from ultron import service_registry
+    from ultron.cli import gui_cmd
+
+    said = []
+    monkeypatch.setattr(launcher, "say", said.append)
+    monkeypatch.setattr(launcher, "get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(service_registry, "stop_recorded_services", lambda p, r: 0)
+
+    def unclear_ownership():
+        raise click.ClickException("Could not verify frontend process ownership")
+
+    monkeypatch.setattr(gui_cmd, "stop_frontend", unclear_ownership)
+    assert launcher.stop_leftovers() is False
+    assert any("Could not verify" in line for line in said)
