@@ -1850,7 +1850,6 @@ export function UltronPage() {
       <div className="jv-splash" aria-hidden>
         <div className="jv-brand" role="img" aria-label="Ultron">U·L·T·R·O·N</div>
         <div className="jv-sub">Open Ultron · by Nitish</div>
-        <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
       {onPhone() ? (
@@ -1924,9 +1923,6 @@ export function UltronPage() {
         <div>
           <div className="jv-brand" role="img" aria-label="Ultron">U·L·T·R·O·N</div>
           {link !== 'pc' && <div className="jv-sub">{link === 'synced' ? 'Phone, linked to PC' : 'Phone, standalone'}</div>}
-          <a className="jv-credit" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
-            Open Ultron · {REPO}
-          </a>
           {brain && (
             // At rest this line says nothing: it appears only to name what is broken.
             (!brain.ok || brain.mode === 'none' || brain.mic.status === 'problem') && (
@@ -2813,8 +2809,6 @@ const CSS = `
 .jv-grid{display:none;
   background-image:linear-gradient(color-mix(in srgb,var(--acc) 6%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--acc) 6%,transparent) 1px,transparent 1px);
   background-size:56px 56px;mask-image:radial-gradient(ellipse at center,#000 25%,transparent 75%)}
-.jv-credit{display:block;margin-top:4px;font:12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(340px,52vw)}
-.jv-credit:hover{color:var(--text)}
 .jv-deps{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font:12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 .jv-deps span{white-space:nowrap}
 .jv-deps .ok{color:var(--acc)}
@@ -2842,7 +2836,6 @@ const CSS = `
 .jv-pair code{user-select:all;word-break:break-all;color:var(--text)}
 .jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--bg);pointer-events:none;animation:jv-splash 1.2s var(--ease-out) forwards}
 .jv-splash .jv-brand{font-size:34px}
-.jv-splash .jv-url{text-transform:none;letter-spacing:.1em}
 @keyframes jv-splash{0%,70%{opacity:1}100%{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.jv-splash{display:none}}
 .jv-top{position:relative;display:flex;justify-content:space-between;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) 24px 16px}
@@ -2914,7 +2907,7 @@ const CSS = `
 .jv-vision-full .jv-grid,.jv-vision-full .jv-humanoid{display:none}
 .jv-vision-full .jv-stage{pointer-events:none;flex-direction:column;justify-content:flex-end;gap:14px;padding-bottom:14px}
 .jv-vision-full .jv-stage>*{pointer-events:auto}
-.jv-vision-full .jv-core,.jv-vision-full .jv-panel,.jv-vision-full .jv-right,.jv-vision-full .jv-live,.jv-vision-full .jv-credit,.jv-vision-full .jv-sub{display:none}
+.jv-vision-full .jv-core,.jv-vision-full .jv-panel,.jv-vision-full .jv-right,.jv-vision-full .jv-live,.jv-vision-full .jv-sub{display:none}
 .jv-vision-full .jv-stage .jv-core-wrap{align-self:center;margin-bottom:6px}
 .jv-vision-full .jv-status{background:rgb(0 0 0/.6);padding:8px 12px;border-radius:10px}
 .jv-vision-full .jv-captions{pointer-events:none}
