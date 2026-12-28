@@ -72,7 +72,8 @@ once.
   the reply silently, and the window then said it had ignored "my own voice".
   An empty answer now counts as a failure: another model or the local one takes
   over, and when nothing answers the window says so plainly. OpenRouter now gets
-  `reasoning_effort: "none"` too, as NVIDIA does.
+  `reasoning_effort: "none"` too, as NVIDIA does. A model there that answers 400
+  to it is asked again once without it, and isn't sent it again.
 - On macOS, "open Chrome" (and any other app) failed with `module 'os' has no
   attribute 'startfile'`. Installed apps are now opened with `open`, and any
   installed app can be opened by name without a model call.

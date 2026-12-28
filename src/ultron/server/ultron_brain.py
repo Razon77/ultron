@@ -90,15 +90,45 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
 _ACCEPT_REASONING_EFFORT = ("integrate.api.nvidia.com", "openrouter.ai")
 
 
-def _accepts_reasoning_effort(url: str, headers: dict[str, str]) -> bool:
+# OpenRouter models that answered 400 to reasoning_effort: asked again without it,
+# and not sent it again while Ultron runs, so later messages cost one request.
+_REASONING_EFFORT_REFUSED_MODELS: set[str] = set()
+
+
+def _accepts_reasoning_effort(
+    url: str, headers: dict[str, str], model: str = ""
+) -> bool:
     """Whether the endpoint understands ``reasoning_effort: "none"``.
 
     OmniRoute's combos accept it. Among direct providers, NVIDIA's hosted
     Nemotron models need it: without it they spend the token budget on hidden
-    reasoning and return empty content. OpenRouter passes it on to its models.
-    Other providers differ, so keep omitting it there.
+    reasoning and return empty content. OpenRouter passes it on to its models,
+    except those that already refused it. Other providers differ, so keep
+    omitting it there.
     """
+    if model in _REASONING_EFFORT_REFUSED_MODELS:
+        return False
     return not headers or any(host in url for host in _ACCEPT_REASONING_EFFORT)
+
+
+def _refuses_reasoning_effort(url: str, response: httpx.Response) -> bool:
+    """Whether OpenRouter answered 400 because the model won't take reasoning_effort.
+    A streamed response must be read first."""
+    return (
+        "openrouter.ai" in url
+        and response.status_code == 400
+        and "reasoning" in response.text.lower()
+    )
+
+
+def _mark_reasoning_effort_refused(model: str) -> None:
+    """Send *model* no reasoning_effort from now on."""
+    _REASONING_EFFORT_REFUSED_MODELS.add(model)
+    logger.warning("%s refused reasoning_effort; asking again without it", model)
+
+
+class _ReasoningEffortRefused(Exception):
+    """A stream was refused for reasoning_effort: ask again without it."""
 
 
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
@@ -935,15 +965,18 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         "messages": _signed(url, _unsigned(messages)),
         "max_tokens": 700,
     }
-    if _accepts_reasoning_effort(url, headers):
+    if _accepts_reasoning_effort(url, headers, model):
         body["reasoning_effort"] = "none"
     if tools:
         body["tools"] = _tools()
     try:
         t = time.time()
-        r = httpx.post(
-            url, json=body, headers=headers, timeout=httpx.Timeout(60, connect=2.0)
-        )
+        timeout = httpx.Timeout(60, connect=2.0)
+        r = httpx.post(url, json=body, headers=headers, timeout=timeout)
+        if "reasoning_effort" in body and _refuses_reasoning_effort(url, r):
+            _mark_reasoning_effort_refused(model)
+            del body["reasoning_effort"]
+            r = httpx.post(url, json=body, headers=headers, timeout=timeout)
         r.raise_for_status()
         if not headers and url == f"{OMNIROUTE}/v1/chat/completions":
             _OMNIROUTE_DOWN_UNTIL = 0.0
@@ -1084,7 +1117,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         "stream": True,
         "tools": _tools(own_browser),
     }
-    if not _accepts_reasoning_effort(url, headers):
+    if not _accepts_reasoning_effort(url, headers, model_id):
         # a provider directly: some reject reasoning_effort
         body.pop("reasoning_effort")
         # OpenAI's GPT-6 and Claude's new models refuse a temperature
@@ -1104,7 +1137,11 @@ def _chat_stream(  # -> Generator[str, None, dict]
                 r.raise_for_status()
             except httpx.HTTPStatusError as bad:
                 if bad.response.status_code == 400:  # what was wrong with the request
-                    logger.warning("%s: %s", model_id, redact(r.read().decode()[:400]))
+                    error_text = r.read().decode()
+                    if "reasoning_effort" in body and _refuses_reasoning_effort(url, r):
+                        _mark_reasoning_effort_refused(model_id)
+                        raise _ReasoningEffortRefused(model_id) from bad
+                    logger.warning("%s: %s", model_id, redact(error_text[:400]))
                 raise
             if not headers and url == f"{OMNIROUTE}/v1/chat/completions":
                 _OMNIROUTE_DOWN_UNTIL = 0.0
@@ -1149,6 +1186,12 @@ def _chat_stream(  # -> Generator[str, None, dict]
         if not content.strip() and not calls:
             raise EmptyAnswer(model_id)  # nothing was sent: another model may answer
     except Exception as exc:
+        if isinstance(exc, _ReasoningEffortRefused):  # nothing sent yet: once more
+            return (
+                yield from _chat_stream(
+                    messages, own_browser, model, effort, waits, local_down
+                )
+            )
         if content or calls:
             raise
         if model != CLOUD_MODEL:
