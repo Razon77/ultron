@@ -296,6 +296,8 @@ const CSS = `
 @keyframes ph-shine{from{background-position:130% 0}to{background-position:-30% 0}}
 @keyframes ph-up{from{opacity:0;transform:translateY(14px)}}
 .ph-note{margin:14px 0 0;padding:10px 16px;border-radius:16px;background:var(--glass);font-size:14px;line-height:1.45;color:var(--text)}
+.ph-core:has(~.ph-confirm){width:min(100vw,34dvh)}
+@media (max-height:700px){.ph-core:has(~.ph-confirm){width:20dvh}}
 .ph-confirm{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 14px 14px}
 .ph-confirm button{height:56px;border:1px solid var(--edge);border-radius:28px;background:var(--glass);color:var(--text);font:500 16px "Geist Variable",sans-serif}
 .ph-confirm .on{border:0;color:#fff;background:linear-gradient(150deg,color-mix(in srgb,var(--acc) 78%,var(--warm)),color-mix(in srgb,var(--acc) 72%,#000))}
