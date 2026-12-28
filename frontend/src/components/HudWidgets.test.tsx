@@ -30,7 +30,11 @@ describe('wordmark', () => {
     expect(renderToStaticMarkup(<Brand name="Friday" style="live" busy />)).toContain('data-busy');
   });
   it('keeps the original dotted capitals and can hide the name for screen readers only', () => {
-    expect(renderToStaticMarkup(<Brand name="Ultron" style="dotted" busy={false} />)).toContain('U·L·T·R·O·N');
+    const text = (html: string) => html.replace(/<[^>]+>/g, '');
+    expect(text(renderToStaticMarkup(<Brand name="Ultron" style="dotted" busy={false} />))).toBe('U·L·T·R·O·N');
+    // the default spells names of 8 letters or fewer the original way, longer ones with a live dot
+    expect(text(renderToStaticMarkup(<Brand name="Ultron" style="auto" busy={false} />))).toBe('U·L·T·R·O·N');
+    expect(renderToStaticMarkup(<Brand name="Ultron Prime" style="auto" busy={false} />)).toContain('jv-brand-live');
     expect(renderToStaticMarkup(<Brand name="Ultron" style="hidden" busy={false} />)).toContain('sr-only');
   });
 });
