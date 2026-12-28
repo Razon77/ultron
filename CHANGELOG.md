@@ -19,6 +19,17 @@ pause. The first words are spoken sooner.
 **Fixed:** quitting the desktop app left its server running, so the next launch attached
 to the old one.
 
+**Local Events connector (opt-in).** An events connector you enable yourself,
+with an explicit city setting (never automatic location). Pluggable providers:
+Ticketmaster, Eventbrite and SeatGeek with your own API keys, plus
+findtorontoevents.ca (our own Toronto events site, read from its public page
+only). Results are cached and it is not part of the morning digest unless you
+add it. See the Channels & Connectors guide.
+
+**"Check GitHub Actions" eval pack.** A small capability eval (`gha_check`)
+that asks the agent to list failing workflow runs with the `gh` CLI for a repo
+and summarize them, scored pass/fail with a trace.
+
 **Teach Ultron a task (Android).** Say "let me teach you to ...", do it once in any app,
 and Ultron repeats the same steps whenever you ask, without an AI. It stops when a button
 isn't there any more, asks before sending, buying or deleting, and never learns passwords.
