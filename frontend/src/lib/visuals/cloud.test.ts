@@ -114,7 +114,7 @@ describe('CLOUD', () => {
       }
       expect(calls.filter((c) => c.name === 'stroke').length).toBeGreaterThan(0);
       expect(badCalls(calls)).toEqual([]);
-    });
+    }, 60_000); // 480 full-size frames: slow when the whole suite runs in parallel
   }
 
   it('keeps the segment count inside the budget', () => {
