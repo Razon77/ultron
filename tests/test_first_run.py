@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import runpy
+import sys
+
 import pytest
 
 from ultron import first_run
@@ -373,8 +376,8 @@ def test_quoted_values_are_read_without_their_quotes(home):
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, payload=None):
-        self.status_code, self.payload = status_code, payload
+    def __init__(self, status_code=200, payload=None, text=""):
+        self.status_code, self.payload, self.text = status_code, payload, text
 
     @property
     def is_success(self):
@@ -413,6 +416,22 @@ def test_a_models_list_open_to_anyone_does_not_prove_the_key(
     monkeypatch.setattr(first_run.httpx, "post", post)
     assert REAL_CHECK_KEY("https://api.example.com/v1/", "k", "m") is verdict
     assert asked == [("https://api.example.com/v1/chat/completions", {"model": "m"})]
+
+
+@pytest.mark.parametrize(
+    ("text", "verdict"),
+    [
+        ('{"error": {"message": "Please pass a valid API key"}}', False),
+        ('{"error": {"message": "API key expired. Please renew it."}}', False),
+        ('{"error": {"message": "User location is not supported"}}', None),
+    ],
+)
+def test_google_refuses_a_wrong_key_with_a_400(monkeypatch, text, verdict):
+    """Issue #355: setup couldn't tell, and saved the wrong key."""
+    monkeypatch.setattr(
+        first_run.httpx, "get", lambda url, **kw: FakeResponse(400, text=text)
+    )
+    assert REAL_CHECK_KEY("https://api.example.com/v1", "k", "m") is verdict
 
 
 def test_setup_checks_the_key_with_the_providers_model(monkeypatch):
@@ -567,3 +586,16 @@ def test_setup_answers_are_saved(home, monkeypatch):
     path = first_run.ensure(interactive=True, say=said.append)
     assert first_run.read_keys(path)["ULTRON_PROVIDER"] == "gemini"
     assert said == [f"[OK] Saved {path}"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "hint"),
+    [
+        ("win32", "Start Ultron.cmd --setup"),
+        ("linux", "uv run python -m ultron.launcher --setup --no-start"),
+    ],
+)
+def test_setup_hint_fits_the_system(monkeypatch, platform, hint):
+    # Linux users were told to run a Windows file (#384).
+    monkeypatch.setattr(sys, "platform", platform)
+    assert runpy.run_path(first_run.__file__)["SETUP_HINT"] == hint

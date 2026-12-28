@@ -311,7 +311,7 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
                 raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
             except (httpx.HTTPError, TimeoutError) as local_exc:
                 logger.warning("Pilot local %s failed too (%s)", local_name, local_exc)
-                raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
+                raise b._NoBrain(b._why_no_brain(exc, headers, local_exc)) from exc
 
 
 def _post(  # noqa: ANN001
@@ -323,7 +323,12 @@ def _post(  # noqa: ANN001
     with httpx.stream(
         "POST", url, json=body, headers=headers, timeout=httpx.Timeout(60, read=20)
     ) as r:
-        r.raise_for_status()  # before any text, so a fallback never repeats a line
+        try:
+            r.raise_for_status()  # before any text, so a fallback never repeats a line
+        except httpx.HTTPStatusError as bad:
+            if bad.response.status_code == 400:  # its words say if the key is wrong
+                bad.response.read()
+            raise
         for line in r.iter_lines():
             if waiting and time.time() - began > first:
                 raise TimeoutError(f"no text from {body['model']} in {first} s")
