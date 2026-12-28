@@ -1363,7 +1363,35 @@ function deformPoint(p) {
 
 // ------------------------------------------------------------------------------------------------ the Ultron window
 const OK_PARENT = (o) => { try { const u = new URL(o); return ['localhost', '127.0.0.1', 'tauri.localhost'].includes(u.hostname) && u.port === location.port; } catch { return false; } };
-addEventListener('message', (e) => { if (OK_PARENT(e.origin) && e.data?.state) setState(e.data.state, 'ultron'); });
+// Settings -> Appearance: the HUD sends its accent and tone. Deep (default) is the dark crimson set;
+// bright is the original, hotter one. Any other accent turns every hue toward it, keeping each colour's
+// saturation and lightness, so the hologram keeps its depth in blue, green or gold.
+const TONES = {
+  deep: { deep: '#5E000E', bright: '#B80C16', crimson: '#7A0610', white: '#FF9A82', amber: '#C8300E', orange: '#B82008', gold: '#D2401A', bloom: [0.75, 0.45, 0.3] },
+  bright: { deep: '#9E001C', bright: '#FF1E38', crimson: '#B0101E', white: '#FFF6CC', amber: '#FFA500', orange: '#FF3B00', gold: '#FFB52E', bloom: [0.95, 0.5, 0.26] },
+};
+let painted = '';
+function recolor(accent, tone) {
+  const key = (tone === 'bright' ? 'bright' : 'deep') + '|' + accent;
+  if (key === painted) return;
+  painted = key;
+  const set = TONES[tone === 'bright' ? 'bright' : 'deep'];
+  const target = new THREE.Color(typeof accent === 'string' && /^#[0-9a-f]{6}$/i.test(accent) ? accent : '#e8243d');
+  const hsl = {}; target.getHSL(hsl);
+  const red = hsl.s > 0.25 && (hsl.h < 0.06 || hsl.h > 0.94);
+  const turn = red ? 0 : hsl.h - new THREE.Color('#e8243d').getHSL({}).h;
+  for (const name of ['deep', 'bright', 'crimson', 'white', 'amber', 'orange', 'gold']) {
+    const c = new THREE.Color(set[name]);
+    if (turn) { const h = {}; c.getHSL(h); c.setHSL((h.h + turn + 1) % 1, h.s, h.l); }
+    C[name].copy(c);
+  }
+  [bloom.strength, bloom.radius, bloom.threshold] = set.bloom;
+}
+addEventListener('message', (e) => {
+  if (!OK_PARENT(e.origin)) return;
+  if (e.data?.state) setState(e.data.state, 'ultron');
+  if (e.data?.accent) recolor(e.data.accent, e.data.tone);
+});
 
 // ------------------------------------------------------------------------------------------------ sizing & loop
 function fit() {

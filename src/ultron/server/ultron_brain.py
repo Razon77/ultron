@@ -663,11 +663,45 @@ _GUARD_OUTRO = (
     "and only draft an email when the user explicitly asked you to. Sending always needs the user's approval. "
     "Act only on the user's latest message: earlier requests are already handled, never redo them. "
     "Never say done unless a tool did it in this turn. "
-    "Keep every reply as short as possible: one short sentence, two at most, unless the user asks for "
-    "detail or a list. Give only what was asked (after an action just say it's done): no greetings, "
+    "Give only what was asked (after an action just say it's done): no greetings, "
     "no recap of your steps, no narrating what you're about to do, no 'let me know if...' offers. "
-    "No markdown or lists."
+    "No markdown or lists. "
 )
+
+# Settings -> Replies. One choice for every place Ultron talks (HUD, desktop voice,
+# Telegram), stored like ADHD mode. "short" is the long-standing default wording.
+REPLY_STYLES: dict[str, str] = {
+    "short": (
+        "Keep every reply as short as possible: one short sentence, two at most, unless the user asks for "
+        "detail or a list."
+    ),
+    "balanced": (
+        "Answer in two to four spoken sentences: the answer first, then the one detail that matters most."
+    ),
+    "detailed": (
+        "Answer thoroughly but conversationally, in short spoken sentences: the answer first, then the "
+        "reasons and specifics a careful expert would add. Still no padding."
+    ),
+    "witty": (
+        "Answer in one to three sentences with dry, understated wit, the cool superiority of an AI who "
+        "finds humans mildly amusing. Never at the cost of accuracy, never mean, and never in a joke when "
+        "the user is upset or the matter is serious."
+    ),
+    "teacher": (
+        "Explain like a patient teacher: the answer in one sentence, then the steps or the reasoning in "
+        "order, numbered out loud ('first', 'then', 'finally'), with one plain example when it helps. "
+        "Check understanding at the end in a few words."
+    ),
+    "formal": (
+        "Answer formally and precisely, like a senior aide: complete sentences, no slang or contractions, "
+        "two to three sentences unless more detail is requested."
+    ),
+    "casual": (
+        "Answer like a relaxed friend: warm, plain, everyday words and contractions, one to three short "
+        "sentences."
+    ),
+}
+DEFAULT_REPLY_STYLE = "short"
 
 
 def _env_disabled(name: str) -> bool:
@@ -691,7 +725,22 @@ def _guard_prompt() -> str:
         + _GUARD_CORE_TOOLS
         + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
         + _GUARD_OUTRO
+        + REPLY_STYLES.get(_reply_style(), REPLY_STYLES[DEFAULT_REPLY_STYLE])
     )
+
+
+def _reply_style_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "reply_style.json"
+
+
+def _reply_style() -> str:
+    try:
+        style = json.loads(_reply_style_file().read_text(encoding="utf-8")).get("style")
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_REPLY_STYLE
+    return style if style in REPLY_STYLES else DEFAULT_REPLY_STYLE
 
 
 # -- model -----------------------------------------------------------------------
@@ -2797,6 +2846,28 @@ def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str,
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"adhd": req.adhd}), encoding="utf-8")
     return {"adhd": req.adhd}
+
+
+class _ReplyStyle(BaseModel):
+    style: str = Field(..., max_length=24)
+
+
+@ultron_router.get("/v1/ultron/reply-style")
+def ultron_reply_style(request: Request) -> dict[str, Any]:
+    _check(request)
+    return {"style": _reply_style(), "styles": list(REPLY_STYLES)}
+
+
+@ultron_router.post("/v1/ultron/reply-style")
+def ultron_set_reply_style(req: _ReplyStyle, request: Request) -> dict[str, str]:
+    """Settings -> Replies, for every place Ultron talks: HUD, desktop voice and Telegram."""
+    _check(request, json_body=True)
+    if req.style not in REPLY_STYLES:
+        raise HTTPException(status_code=422, detail=f"Unknown reply style: {req.style}")
+    path = _reply_style_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"style": req.style}), encoding="utf-8")
+    return {"style": req.style}
 
 
 @ultron_router.get("/v1/ultron/actions")

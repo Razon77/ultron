@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
@@ -15,6 +15,11 @@ import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
+import { accentPalette } from '../lib/accent';
+import { CORES } from '../lib/visuals/cores';
+import { LOOKS } from '../lib/visuals/looks';
+import type { Visual, VisualFrame } from '../lib/visuals/types';
+import { AccentPicker } from '../components/AccentPicker';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
@@ -52,7 +57,11 @@ const USDT = '0x0FCC9898c5b9a3AC2961a05bAcd983405F3Bc584';
 const CUPS = ['coffee', 'chai', 'tea', 'café', 'Kaffee', 'té', 'चाय']; // one cup, every language
 
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
-type Look = 'orb' | 'humanoid';
+type Look = 'orb' | 'humanoid' | 'iris' | 'waveform' | 'constellation' | 'halo';
+/** Looks that fill the stage with a Canvas 2D scene (lib/visuals/looks.ts) instead of the orb. */
+const isScene = (l: string) => LOOKS.some((v) => v.id === l);
+const LOOK_IDS: readonly string[] = ['orb', 'humanoid', 'iris', 'waveform', 'constellation', 'halo'];
+const CORE_IDS: readonly string[] = ['neural', 'classic', 'wire', 'pulse', 'plasma', 'lattice'];
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
@@ -89,7 +98,7 @@ export type Settings = {
   kokoroVoice: string;
   rate: number;
   model: 'ultron-free' | 'qwen3.5:2b';
-  replyStyle: 'short' | 'detailed';
+  replyStyle: ReplyStyle;
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
   autoListen: boolean; // start listening automatically without pressing Space
@@ -98,8 +107,36 @@ export type Settings = {
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
-  orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
+  orb: 'neural' | 'classic' | 'wire' | 'pulse' | 'plasma' | 'lattice'; // neural = WebGL dust orb; the rest are Canvas 2D (classic = filament web)
+  // Settings -> Appearance. Every choice from the restyle can be undone one by one; the defaults are the restyle.
+  accentHex: string; // the picked colour; '' = the preset named by `accent`
+  palette: 'neutral' | 'warm'; // pure black and grey, or the earlier red-tinted blacks
+  glass: 'liquid' | 'frosted' | 'solid';
+  glow: boolean; // glow on lamps, rings and active buttons (the orb and hologram always glow)
+  gradients: boolean; // background wash, panel tint, scroll fades
+  activeStyle: 'brutal' | 'filled' | 'outline'; // how a mode that is on looks
+  labels: 'sentence' | 'caps';
+  brackets: boolean; // corner brackets on panels
+  grid: boolean; // background grid
+  ringsIdle: boolean; // the orb's rings also turn at rest
+  coreTone: 'deep' | 'bright'; // orb and hologram colour: deep crimson, or the original hotter one
+  statusLine: 'problems' | 'always'; // the connections line under the wordmark
 };
+
+const STYLE_DEFAULTS = {
+  accentHex: '',
+  palette: 'neutral',
+  glass: 'liquid',
+  glow: false,
+  gradients: false,
+  activeStyle: 'brutal',
+  labels: 'sentence',
+  brackets: false,
+  grid: false,
+  ringsIdle: false,
+  coreTone: 'deep',
+  statusLine: 'problems',
+} satisfies Partial<Settings>;
 
 const DEFAULTS: Settings = {
   accent: 'crimson',
@@ -120,6 +157,7 @@ const DEFAULTS: Settings = {
   bargeIn: true,
   look: 'orb',
   orb: 'neural',
+  ...STYLE_DEFAULTS,
 };
 
 const LOCAL_MODEL = 'qwen3.5:2b';
@@ -160,7 +198,9 @@ function loadSettings(): Settings {
     // Crimson theme, once: move the old default red onto crimson; a colour picked later sticks.
     if (saved.ultron === 2) Object.assign(saved, { ultron: 3, accent: saved.accent === 'ultron' ? 'crimson' : saved.accent });
     // An older build saved the humanoid as an orb style; it is a separate look now.
-    if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
+    if (!CORE_IDS.includes(saved.orb)) delete saved.orb;
+    if (saved.look && !LOOK_IDS.includes(saved.look)) delete saved.look;
+    if (saved.accentHex && !/^#[0-9a-f]{6}$/i.test(saved.accentHex)) delete saved.accentHex;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
     return { ...DEFAULTS, ...saved };
@@ -169,12 +209,22 @@ function loadSettings(): Settings {
   }
 }
 
+/** Settings -> Replies. The PC brain has the same list (REPLY_STYLES in ultron_brain.py) for the desktop voice and Telegram. */
+const REPLY_STYLES = {
+  short: { label: 'Short and snappy', hint: 'One or two sentences', prompt: 'Reply in one to three short spoken sentences.', tokens: 300 },
+  balanced: { label: 'Balanced', hint: 'The answer, then the detail that matters', prompt: 'Reply in two to four spoken sentences: the answer first, then the one detail that matters most.', tokens: 450 },
+  detailed: { label: 'Detailed', hint: 'Thorough, like an expert', prompt: 'Reply thoroughly but conversationally, in short spoken sentences: the answer first, then the reasons and specifics.', tokens: 900 },
+  witty: { label: 'Dry wit', hint: 'Short, with understated humour', prompt: 'Reply in one to three sentences with dry, understated wit, the cool superiority of an AI who finds humans mildly amusing; never at the cost of accuracy, never mean, and no jokes when the user is upset or the matter is serious.', tokens: 350 },
+  teacher: { label: 'Step by step', hint: 'Explains in order, with an example', prompt: "Explain like a patient teacher: the answer in one sentence, then the steps or reasoning in order ('first', 'then', 'finally'), with one plain example when it helps.", tokens: 900 },
+  formal: { label: 'Formal', hint: 'Precise and professional', prompt: 'Reply formally and precisely, like a senior aide: complete sentences, no slang or contractions, two to three sentences unless asked for more.', tokens: 450 },
+  casual: { label: 'Casual', hint: 'Relaxed and friendly', prompt: 'Reply like a relaxed friend: warm, plain everyday words and contractions, one to three short sentences.', tokens: 350 },
+} as const;
+type ReplyStyle = keyof typeof REPLY_STYLES;
+const replyStyleOf = (s: Settings) => REPLY_STYLES[s.replyStyle] ?? REPLY_STYLES.short;
+
 /** brief: for Gemma on the phone, which reads its rules slowly and has no PC setup to explain. */
 function systemPrompt(s: Settings, brief = false): string {
-  const length =
-    s.replyStyle === 'short'
-      ? 'Reply in one to three short spoken sentences.'
-      : 'Reply thoroughly but conversationally, in short spoken sentences.';
+  const length = replyStyleOf(s).prompt;
   const language = replyLanguage(s.lang, brief);
   if (brief)
     return (
@@ -280,6 +330,9 @@ function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
 export function UltronPage() {
   const navigate = useNavigate();
   const [settings, setSettings] = useState<Settings>(loadSettings);
+  const palette = useMemo(() => accentPalette(settings.accentHex || ACCENTS[settings.accent].c), [settings.accentHex, settings.accent]);
+  const paletteRef = useRef(palette);
+  paletteRef.current = palette;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [showSettings, setShowSettings] = useState(false);
@@ -472,6 +525,24 @@ export function UltronPage() {
       .then((d) => setAdhd(d ? !!d.adhd : null))
       .catch(() => setAdhd(null));
   }, [showSettings]);
+  // Settings -> Replies also shapes the desktop voice and Telegram, so the PC keeps the choice too.
+  useEffect(() => {
+    if (onPhone() && !isSynced()) return;
+    fetch(hub() + '/v1/ultron/reply-style', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.style && d.style in REPLY_STYLES && d.style !== settingsRef.current.replyStyle && update({ replyStyle: d.style }))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const setReplyStyle = (style: ReplyStyle) => {
+    update({ replyStyle: style });
+    if (onPhone() && !isSynced()) return;
+    fetch(hub() + '/v1/ultron/reply-style', {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ style }),
+    }).catch(() => {});
+  };
   const toggleAdhd = (on: boolean) => {
     setAdhd(on);
     fetch(hub() + '/v1/ultron/accessibility', {
@@ -588,6 +659,7 @@ export function UltronPage() {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sceneCanvasRef = useRef<HTMLCanvasElement>(null); // the full-stage looks
   const logRef = useRef<HTMLDivElement>(null);
   const phaseRef = useRef<Phase>('idle');
   const levelRef = useRef(0);
@@ -645,19 +717,20 @@ export function UltronPage() {
 
   // Ultron's look (orb or humanoid) is saved on the server, so a voice command, this panel and the
   // Settings page agree. It is kept apart from the orb settings: switching must not restart the mic loop.
-  const [look, setLookState] = useState<Look>(onPhone() ? settings.look : 'orb');
+  const [look, setLookState] = useState<Look>(onPhone() || settings.look !== 'humanoid' ? settings.look : 'orb');
   // Phone: the humanoid takes a while to load, so the orb stays until it can be seen, and it stays
   // loaded behind the orb after that. The camera view has no look of its own.
   const [headReady, setHeadReady] = useState(false);
   const [orbRun, setOrbRun] = useState(0); // counts new starts after the graphics were lost
   const headKept = useRef(false);
   headKept.current = look === 'humanoid' || (onPhone() && headKept.current);
-  const shown = onPhone() ? shownLook(look, headReady, vision) : look;
+  const shown: Look = onPhone() ? shownLook(look === 'humanoid' ? 'humanoid' : 'orb', headReady, vision) : look;
   const lookRef = useRef<Look>('orb');
   lookRef.current = shown;
   const setLook = (v: Look) => {
     setLookState(v);
     if (onPhone()) return; // the phone's look is its own
+    if (v !== 'humanoid') update({ look: v }); // the server only stores humanoid on or off
     fetch(`${hub()}/v1/ultron/sentinel?on=${v === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => undefined);
   };
 
@@ -674,6 +747,14 @@ export function UltronPage() {
     window.addEventListener('message', seen);
     return () => window.removeEventListener('message', seen);
   }, []);
+  useEffect(() => {
+    if (look !== 'humanoid') return;
+    // the frame dedups, so a slow resend also covers a frame that loaded after the first one
+    const send = () => humanoidRef.current?.contentWindow?.postMessage({ accent: paletteRef.current.hex, tone: settingsRef.current.coreTone }, '*');
+    send();
+    const id = setInterval(send, 1000);
+    return () => clearInterval(id);
+  }, [look, palette.hex, settings.coreTone]);
   useEffect(() => {
     if (look !== 'humanoid') return;
     const DESKTOP: Record<string, string> = { hearing: 'listening', follow: 'listening', thinking: 'thinking', speaking: 'speaking' };
@@ -1156,7 +1237,7 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      const body = { model: s.model, messages, temperature: 0.6, max_tokens: s.replyStyle === 'short' ? 300 : 900 };
+      const body = { model: s.model, messages, temperature: 0.6, max_tokens: replyStyleOf(s).tokens };
       const routes: Array<[string, object, HeadersInit]> = !isSynced()
         ? [] // the phone's own brains answer below
         : onPhone()
@@ -1373,7 +1454,9 @@ export function UltronPage() {
       fetch(`${hub()}/v1/ultron/events?client=hud&listening=${listening}`, { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (!onPhone() && (d?.look === 'humanoid' || d?.look === 'orb')) setLookState(d.look);
+          if (!onPhone() && d?.look === 'humanoid') setLookState('humanoid');
+          else if (!onPhone() && d?.look === 'orb')
+            setLookState((l) => (l === 'humanoid' ? (settingsRef.current.look === 'humanoid' ? 'orb' : settingsRef.current.look) : l));
           setPilot(d?.pilot_on ? d.pilot_status || 'ready' : '');
           // "learn my voice" said to the desktop app: open the voice setup here
           const at = d?.voice_setup_at ?? 0;
@@ -1675,7 +1758,16 @@ export function UltronPage() {
     const orb = settingsRef.current.orb === 'neural' ? NeuralOrb.create(canvas) : null;
     const g = orb ? null : canvas.getContext('2d');
     const buf = new Float32Array(1024);
-    const mesh = orb ? null : makeMesh();
+    const coreSpec = CORES.find((c) => c.id === settingsRef.current.orb);
+    const coreVis: Visual | null = coreSpec && g ? coreSpec.create(g) : null;
+    const mesh = orb || coreVis ? null : makeMesh();
+    let coreSized = -1;
+    let sceneVis: Visual | null = null;
+    let sceneId = '';
+    let sceneKey = '';
+    let lastVT = 0;
+    const reducedQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const vf: VisualFrame = { t: 0, dt: 0, phase: 'idle', level: 0, accent: [0, 0, 0], deep: [0, 0, 0], hot: [0, 0, 0], tone: 'deep', reduced: false };
     const orbParams = new OrbParams();
     const orbDemo = new URLSearchParams(window.location.search).has('orbdemo'); // tour of every state
     let orbState: OrbState = 'idle';
@@ -1750,6 +1842,55 @@ export function UltronPage() {
         canvas.width = canvas.height = Math.round(size * dpr);
       }
 
+      const pal = paletteRef.current;
+      vf.t = t / 1000;
+      vf.dt = lastVT ? Math.min(0.1, (t - lastVT) / 1000) : 0;
+      lastVT = t;
+      vf.phase = p;
+      vf.level = Math.min(1, lvl);
+      vf.accent = pal.rgb;
+      vf.deep = pal.deep;
+      vf.hot = pal.hot;
+      vf.tone = settingsRef.current.coreTone;
+      vf.reduced = reducedQ.matches;
+      const lk = lookRef.current;
+      if (isScene(lk)) {
+        lastT = t;
+        const sc = sceneCanvasRef.current;
+        const sg = sc?.getContext('2d');
+        if (!sc || !sg) return;
+        if (sceneId !== lk) {
+          sceneVis?.dispose();
+          sceneVis = LOOKS.find((l) => l.id === lk)?.create(sg) ?? null;
+          sceneId = lk;
+          sceneKey = '';
+        }
+        const sw = sc.clientWidth;
+        const sh = sc.clientHeight;
+        const sd = Math.min(window.devicePixelRatio || 1, 1.5);
+        if (`${sw}x${sh}@${sd}` !== sceneKey) {
+          sc.width = Math.round(sw * sd);
+          sc.height = Math.round(sh * sd);
+          sceneKey = `${sw}x${sh}@${sd}`;
+          sceneVis?.resize(sw, sh, sd);
+        }
+        sceneVis?.draw(vf);
+        return;
+      }
+      if (sceneVis) {
+        sceneVis.dispose();
+        sceneVis = null;
+        sceneId = '';
+      }
+      if (coreVis) {
+        if (lk === 'humanoid') return;
+        if (canvas.width !== coreSized) {
+          coreSized = canvas.width;
+          coreVis.resize(size, size, dpr);
+        }
+        coreVis.draw(vf);
+        return;
+      }
       if (orb && lookRef.current !== 'humanoid') {
         const o = orbRef.current;
         const tour = orbDemo ? demoFrame(t / 1000) : null;
@@ -1769,7 +1910,8 @@ export function UltronPage() {
           listen: tour ? tour.listen : p === 'listening' ? lvl : 0,
           sinceWake: tour ? tour.sinceWake : (t - o.wakeAt) / 1000,
           sinceDone: tour ? tour.sinceDone : (t - o.doneAt) / 1000,
-          accent: ACCENTS[settingsRef.current.accent].c,
+          accent: paletteRef.current.hex,
+          tone: settingsRef.current.coreTone === 'bright' ? 1 : 0,
         });
         return;
       }
@@ -1777,7 +1919,7 @@ export function UltronPage() {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
       const c = size / 2;
-      const col = ACCENTS[settingsRef.current.accent].c;
+      const col = paletteRef.current.hex;
 
       // Ultron's mind: synapses fire on each change of state, with the voice, and nonstop while thinking
       if (p !== lastPhase) {
@@ -1799,11 +1941,13 @@ export function UltronPage() {
       ticker.terminate();
       cancelAnimationFrame(raf);
       orb?.dispose();
+      coreVis?.dispose();
+      sceneVis?.dispose();
     };
   }, [finishUtterance, stopEars, transcribe, settings.orb, orbRun]);
 
   // ------------------------------------------------------------------- view
-  const accent = ACCENTS[settings.accent].c;
+  const accent = palette.hex;
   const listening = (!!streamRef.current || phoneEarsRef.current) && phase !== 'idle';
   const statusText = {
     idle: 'Standby',
@@ -1819,8 +1963,17 @@ export function UltronPage() {
 
   return (
     <div
-      className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
-      style={{ '--acc': accent } as React.CSSProperties}
+      className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${isScene(shown) ? 'jv-look-scene' : ''} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
+      style={{ '--acc': accent, '--on-acc': palette.onAccent } as React.CSSProperties}
+      data-palette={settings.palette}
+      data-glass={settings.glass}
+      data-glow={settings.glow ? 'on' : undefined}
+      data-gradients={settings.gradients ? 'on' : undefined}
+      data-active={settings.activeStyle}
+      data-labels={settings.labels}
+      data-brackets={settings.brackets ? 'on' : undefined}
+      data-grid={settings.grid ? 'on' : undefined}
+      data-rings={settings.ringsIdle ? 'always' : undefined}
     >
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} />}
       {vision && !onPhone() && (
@@ -1835,6 +1988,7 @@ export function UltronPage() {
           }}
         />
       )}
+      <canvas ref={sceneCanvasRef} className="jv-scene" hidden={covered || !isScene(shown)} aria-hidden />
       {headKept.current && (
         <div className="jv-humanoid" style={covered || look !== 'humanoid' ? { display: 'none' } : shown !== look ? { opacity: 0 } : undefined} aria-hidden>
           <iframe ref={humanoidRef} src={`${humanoidOrigin}/sentinel/index.html`} title="Ultron humanoid" tabIndex={-1}
@@ -1860,7 +2014,7 @@ export function UltronPage() {
           log={log}
           heard={heardLive}
           callMe={settings.callMe}
-          look={look}
+          look={look === 'humanoid' ? 'humanoid' : 'orb'}
           vision={vision}
           pilot={flying}
           pilotCard={pilotCard}
@@ -1925,11 +2079,14 @@ export function UltronPage() {
           {link !== 'pc' && <div className="jv-sub">{link === 'synced' ? 'Phone, linked to PC' : 'Phone, standalone'}</div>}
           {brain && (
             // At rest this line says nothing: it appears only to name what is broken.
-            (!brain.ok || brain.mode === 'none' || brain.mic.status === 'problem') && (
+            (settings.statusLine === 'always' || !brain.ok || brain.mode === 'none' || brain.mic.status === 'problem') && (
               <div className="jv-deps" role="status" aria-label="Connections" title={healthTitle(brain)}>
-                {!brain.ok && <span className="bad">Brain: {brainName(brain)}</span>}
-                {brain.mode === 'none' && <span className="bad">Mode: {modeName(brain.mode)}</span>}
-                {brain.mic.status === 'problem' && <span className="bad">Mic: {micName(brain.mic.status)}</span>}
+                {(settings.statusLine === 'always' || !brain.ok) && <span className={brain.ok ? 'ok' : 'bad'}>Brain: {brainName(brain)}</span>}
+                {settings.statusLine === 'always' && <span className={brain.omniroute.status === 'down' ? 'off' : 'ok'}>OmniRoute: {brain.omniroute.text}</span>}
+                {(settings.statusLine === 'always' || brain.mode === 'none') && <span className={brain.mode === 'none' ? 'bad' : 'ok'}>Mode: {modeName(brain.mode)}</span>}
+                {(settings.statusLine === 'always' || brain.mic.status === 'problem') && (
+                  <span className={brain.mic.status === 'problem' ? 'bad' : brain.mic.status === 'unknown' ? 'off' : 'ok'}>Mic: {micName(brain.mic.status)}</span>
+                )}
               </div>
             )
           )}
@@ -2416,40 +2573,93 @@ export function UltronPage() {
             )}
 
             <fieldset>
-              <legend>Theme</legend>
-              <div className="jv-swatches">
-                {(Object.keys(ACCENTS) as Accent[]).map((k) => (
-                  <button
-                    key={k}
-                    className={settings.accent === k ? 'on' : ''}
-                    style={{ '--sw': ACCENTS[k].c } as React.CSSProperties}
-                    onClick={() => update({ accent: k })}
-                    aria-label={ACCENTS[k].label}
-                    aria-pressed={settings.accent === k}
-                  />
-                ))}
-              </div>
+              <legend>Accent colour</legend>
+              <AccentPicker
+                value={settings.accentHex || ACCENTS[settings.accent].c}
+                onChange={(hex) => update({ accentHex: hex })}
+                presets={(['crimson', 'ultron', 'neon', 'arc', 'gold', 'emerald', 'violet'] as Accent[]).map((k) => ({ id: k, label: ACCENTS[k].label, hex: ACCENTS[k].c }))}
+              />
             </fieldset>
 
             <label>
               <span>Look</span>
-              <Tip text="How Ultron looks on screen: the orb, or the full-screen humanoid sentinel.">
+              <Tip text="How Ultron looks on screen: the orb with its rings, the full-screen humanoid, or one of the full-screen scenes. Every look reacts to listening, thinking and speaking.">
                 <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
                   <option value="orb">Orb</option>
                   <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
+                  {LOOKS.map((l) => (
+                    <option key={l.id} value={l.id} title={l.hint}>{l.label} (full screen)</option>
+                  ))}
                 </select>
               </Tip>
             </label>
 
             <label>
               <span>Core</span>
-              <Tip text="The orb renderer. Neural orb is the WebGL particle cloud; Classic web is lighter and needs no WebGL.">
+              <Tip text="What sits inside the orb's rings when the look is Orb. Neural orb uses WebGL; the others are lighter and need none.">
                 <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
-                  <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
+                  <option value="neural">Neural orb (dust cloud, reacts to every state)</option>
                   <option value="classic">Classic web (lighter, no WebGL)</option>
+                  {CORES.map((c) => (
+                    <option key={c.id} value={c.id} title={c.hint}>{c.label}</option>
+                  ))}
                 </select>
               </Tip>
             </label>
+
+            <fieldset className="jv-style">
+              <legend>Style</legend>
+              <label>
+                <span>Background</span>
+                <select value={settings.palette} onChange={(e) => update({ palette: e.target.value as Settings['palette'] })}>
+                  <option value="neutral">Pure black and grey</option>
+                  <option value="warm">Red-tinted black</option>
+                </select>
+              </label>
+              <label>
+                <span>Glass</span>
+                <select value={settings.glass} onChange={(e) => update({ glass: e.target.value as Settings['glass'] })}>
+                  <option value="liquid">Liquid glass (Apple style)</option>
+                  <option value="frosted">Frosted panels</option>
+                  <option value="solid">Solid, no transparency</option>
+                </select>
+              </label>
+              <label>
+                <span>A mode that is on</span>
+                <select value={settings.activeStyle} onChange={(e) => update({ activeStyle: e.target.value as Settings['activeStyle'] })}>
+                  <option value="brutal">Bold block with a hard shadow</option>
+                  <option value="filled">Filled capsule</option>
+                  <option value="outline">Outline</option>
+                </select>
+              </label>
+              <label>
+                <span>Labels</span>
+                <select value={settings.labels} onChange={(e) => update({ labels: e.target.value as Settings['labels'] })}>
+                  <option value="sentence">Sentence case</option>
+                  <option value="caps">Spaced capitals</option>
+                </select>
+              </label>
+              <label>
+                <span>Orb and hologram colour</span>
+                <select value={settings.coreTone} onChange={(e) => update({ coreTone: e.target.value as Settings['coreTone'] })}>
+                  <option value="deep">Deep</option>
+                  <option value="bright">Bright (the original)</option>
+                </select>
+              </label>
+              <label>
+                <span>Connections line</span>
+                <select value={settings.statusLine} onChange={(e) => update({ statusLine: e.target.value as Settings['statusLine'] })}>
+                  <option value="problems">Only when something is wrong</option>
+                  <option value="always">Always</option>
+                </select>
+              </label>
+              <label className="jv-check"><input type="checkbox" checked={settings.glow} onChange={(e) => update({ glow: e.target.checked })} /> Glow on lights and buttons</label>
+              <label className="jv-check"><input type="checkbox" checked={settings.gradients} onChange={(e) => update({ gradients: e.target.checked })} /> Gradients and fades</label>
+              <label className="jv-check"><input type="checkbox" checked={settings.brackets} onChange={(e) => update({ brackets: e.target.checked })} /> Corner brackets on panels</label>
+              <label className="jv-check"><input type="checkbox" checked={settings.grid} onChange={(e) => update({ grid: e.target.checked })} /> Background grid</label>
+              <label className="jv-check"><input type="checkbox" checked={settings.ringsIdle} onChange={(e) => update({ ringsIdle: e.target.checked })} /> Rings turn when Ultron is idle</label>
+              <button type="button" className="jv-reset" onClick={() => update(STYLE_DEFAULTS)}>Restore the default style</button>
+            </fieldset>
 
             <label>
               <span>Brain</span>
@@ -2529,10 +2739,11 @@ export function UltronPage() {
 
             <label>
               <span>Replies</span>
-              <Tip text="How long Ultron's spoken answers are: short and snappy, or detailed.">
-                <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
-                  <option value="short">Short and snappy</option>
-                  <option value="detailed">Detailed</option>
+              <Tip text="How Ultron answers: length and tone. It applies to the HUD, the desktop voice and Telegram.">
+                <select value={settings.replyStyle} onChange={(e) => setReplyStyle(e.target.value as ReplyStyle)}>
+                  {(Object.keys(REPLY_STYLES) as ReplyStyle[]).map((k) => (
+                    <option key={k} value={k}>{REPLY_STYLES[k].label}: {REPLY_STYLES[k].hint.toLowerCase()}</option>
+                  ))}
                 </select>
               </Tip>
             </label>
@@ -3105,6 +3316,60 @@ const CSS = `
   .jv-core{width:min(70vw,46vh)}
   .jv-clock{display:none}
 }
+/* ---- Settings -> Appearance. Defaults need no attribute; each one below undoes one restyle choice. */
+.jv-scene{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.jv-look-scene .jv-core{display:none}
+.jv-look-scene .jv-core-wrap{align-self:end;margin-bottom:6px}
+.jv-style{display:flex;flex-direction:column;gap:12px!important}
+.jv-style .jv-reset{margin-top:4px}
+.jv[data-palette=warm]{--void:#030101;--bg:#0a0404;--surface:#170908;--surface-2:#230f0f;--faint:#8e7371;--text:#f5e8e7;--muted:#c3a19f;
+  --hair:rgb(255 236 233/.09);--hair-2:rgb(255 236 233/.18);--mat:rgb(16 6 6/.82);--lg:rgb(30 12 12/.5)}
+.jv[data-glass=frosted]{--lg:var(--mat);--lg-blur:blur(12px) saturate(110%);--mat-blur:blur(12px) saturate(110%);--lg-edge:inset 0 0 0 1px var(--hair-2)}
+.jv[data-glass=frosted] .jv-panel{border-radius:16px}
+.jv[data-glass=frosted] .jv-vis-pill:not(.jv-on),.jv[data-glass=frosted] .jv-icon:not(.jv-icon-on){border-radius:10px}
+.jv[data-glass=frosted] .jv-bar{border-radius:16px}
+.jv[data-glass=frosted] .jv-mic:not(.on){border-radius:12px}
+.jv[data-glass=solid]{--mat:var(--surface);--lg:var(--surface-2);--lg-edge:inset 0 0 0 1px var(--hair)}
+.jv[data-glass=solid] .jv-panel,.jv[data-glass=solid] .jv-bar,.jv[data-glass=solid] .jv-vis-pill,.jv[data-glass=solid] .jv-icon,.jv[data-glass=solid] .jv-tools,.jv[data-glass=solid] .jv-drawer{-webkit-backdrop-filter:none;backdrop-filter:none}
+.jv[data-glass=solid] .jv-drawer{background:var(--surface)}
+.jv[data-active=filled] .jv-vis-pill.jv-on{border:0;border-radius:22px;box-shadow:none}
+.jv[data-active=filled] .jv-vis-pill.jv-on:active{transform:scale(.97);box-shadow:none}
+.jv[data-active=filled] .jv-icon-on{border:0;border-radius:22px;box-shadow:none}
+.jv[data-active=filled] .jv-mic.on{border:0;border-radius:24px;box-shadow:none}
+.jv[data-active=filled] .jv-mic.on:active{transform:scale(.96);box-shadow:none}
+.jv[data-active=outline] .jv-vis-pill.jv-on{background:var(--lg);color:var(--text);border:2px solid var(--acc);border-radius:22px;box-shadow:none}
+.jv[data-active=outline] .jv-vis-pill.jv-on:active{transform:scale(.97);box-shadow:none}
+.jv[data-active=outline] .jv-icon-on{background:var(--lg);color:var(--acc);border:2px solid var(--acc);border-radius:22px;box-shadow:none}
+.jv[data-active=outline] .jv-mic.on{background:transparent;color:var(--acc);border:2px solid var(--acc);border-radius:24px;box-shadow:none}
+.jv[data-active=outline] .jv-mic.on:active{transform:scale(.96);box-shadow:none}
+.jv[data-labels=caps] .jv-panel h2,.jv[data-labels=caps] .jv-line b,.jv[data-labels=caps] .jv-sys dt,.jv[data-labels=caps] .jv-meter span,
+.jv[data-labels=caps] .jv-feed b,.jv[data-labels=caps] .jv-status,.jv[data-labels=caps] .jv-drawer h2,.jv[data-labels=caps] .jv-tools h3{
+  font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase}
+.jv[data-labels=caps] .jv-vis-pill{text-transform:uppercase;letter-spacing:.08em;font-size:13px}
+.jv[data-labels=caps] .jv-clock small{text-transform:uppercase;letter-spacing:.15em}
+.jv[data-brackets=on] .jv-panel::before,.jv[data-brackets=on] .jv-panel::after{content:"";position:absolute;width:14px;height:14px;border-color:var(--acc);border-style:solid;pointer-events:none}
+.jv[data-brackets=on] .jv-panel::before{top:-1px;left:-1px;border-width:2px 0 0 2px;border-top-left-radius:inherit}
+.jv[data-brackets=on] .jv-panel::after{bottom:-1px;right:-1px;border-width:0 2px 2px 0;border-bottom-right-radius:inherit}
+.jv[data-grid=on] .jv-grid{display:block;position:absolute;inset:0;pointer-events:none;background-size:56px 56px;
+  background-image:linear-gradient(color-mix(in srgb,var(--acc) 6%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--acc) 6%,transparent) 1px,transparent 1px);
+  -webkit-mask-image:radial-gradient(ellipse at center,#000 25%,transparent 75%);mask-image:radial-gradient(ellipse at center,#000 25%,transparent 75%)}
+.jv.jv-look-humanoid[data-grid=on] .jv-grid,.jv.jv-look-scene[data-grid=on] .jv-grid{display:none}
+.jv[data-gradients=on]{background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--acc) 12%,var(--bg)) 0%,var(--bg) 52%,var(--void) 100%)}
+.jv[data-gradients=on] .jv-panel{background:linear-gradient(160deg,color-mix(in srgb,var(--acc) 7%,transparent),transparent 45%),var(--mat)}
+.jv[data-gradients=on] .jv-right{-webkit-mask-image:linear-gradient(#000 calc(100% - 24px),transparent);mask-image:linear-gradient(#000 calc(100% - 24px),transparent)}
+.jv[data-gradients=on] .jv-log-body{-webkit-mask-image:linear-gradient(transparent,#000 16px);mask-image:linear-gradient(transparent,#000 16px)}
+.jv[data-glow=on] .jv-dot,.jv[data-glow=on] .jv-pulse-listening,.jv[data-glow=on] .jv-pulse-thinking,.jv[data-glow=on] .jv-pulse-speaking{box-shadow:0 0 8px var(--acc)}
+.jv.jv-idle[data-glow=on] .jv-dot{box-shadow:none}
+.jv[data-glow=on] .jv-rings{filter:drop-shadow(0 0 6px color-mix(in srgb,var(--acc) 55%,transparent))}
+.jv[data-glow=on] .jv-brand{text-shadow:0 0 14px color-mix(in srgb,var(--acc) 60%,transparent)}
+.jv[data-glow=on] .jv-vis-pill.jv-on,.jv[data-glow=on] .jv-mic.on,.jv[data-glow=on] .jv-icon-on{box-shadow:0 0 18px color-mix(in srgb,var(--acc) 60%,transparent)}
+.jv[data-glow=on][data-active=brutal] .jv-vis-pill.jv-on{box-shadow:var(--brut),0 0 18px color-mix(in srgb,var(--acc) 60%,transparent)}
+.jv[data-glow=on] .jv-track::before,.jv[data-glow=on] .jv-mini b::before{box-shadow:0 0 8px var(--acc)}
+.jv[data-rings=always] .r1{animation:jv-rot 120s linear infinite}
+.jv[data-rings=always] .r2{animation:jv-rot 40s linear infinite reverse}
+.jv[data-rings=always] .r3{animation:jv-rot 70s linear infinite}
+.jv[data-rings=always] .r4{animation:jv-rot 22s linear infinite reverse}
+.jv[data-rings=always] .r5{animation:jv-rot 30s linear infinite}
 @media (prefers-reduced-motion:reduce){
   .jv-rings g,.jv-dots,.jv-dot,.jv-pulse,.jv-voice-rec,.jv-spin{animation:none!important}
   .jv-scrim,.jv-drawer,.jv-feed li,.jv-checks li,.jv-sum{animation:none}
