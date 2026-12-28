@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from ultron.security import desk_vault
 from ultron.server import desk, ultron_brain
 from ultron.server import desk_engines as eng
+from ultron.server.desk_pc import DeskController
 
 STATIC = Path(__file__).parent / "desk_ui"
 ROOT = Path(sys.executable).resolve().parent.parent
@@ -32,6 +33,7 @@ def create_desk(port, access):
     mimetypes.add_type("text/javascript", ".js")
     mimetypes.add_type("text/css", ".css")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.pc = DeskController()
     app.state.busy = 0
     app.state.seen = time.monotonic()
     app.state.exiting = False
@@ -210,12 +212,16 @@ def check():
         "desk.css",
         "desk.js",
         "accounts.js",
+        "computer.js",
         "voice.js",
         "jarvis.svg",
     ):
         if not (STATIC / name).is_file():
             raise RuntimeError("Missing " + name)
     create_desk(8851, secrets.token_urlsafe(32))
+    if sys.platform == "win32":
+        for name, detail, ok in desk.pc_checks():
+            print("PASS" if ok else "CHECK", name, detail)
     print("Account providers:", len(ultron_brain._accounts_catalog()))
     print("Local database:", len(desk.items()), "records")
     if (ROOT / "node/node.exe").is_file():

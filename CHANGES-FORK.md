@@ -4,6 +4,12 @@ This fork is based on OpenUltron by codeWithNitish01, licensed under Apache 2.0.
 The original LICENSE and NOTICE files are kept unchanged. Changes made in this
 fork are documented here, as the license requires.
 
+## 2026-12-28 · JARVIS Desktop controls
+
+- Added the Arabic device panel, startup checks, local workflows, bounded file search, volume, media, window and power controls.
+- Added per-process, expiring single-use action choices and reviewed multi-step operations. Desktop commands never pass model output into a command shell.
+- Added Windows audio packages and desktop regression tests. See docs/jarvis-ar.txt for the supported commands and limitations.
+
 ## 2026-12-28 · JARVIS Desktop
 
 - Added the JARVIS workspace, launcher and portable Windows x64 build. The internal Python package name and settings path remain compatible.

@@ -1,6 +1,7 @@
 import {$,el,btn,icon,field,select,open,close,api,info,fail,modal,panel,titles,statuses} from './base.js';
 import {accounts,sync,details} from './accounts.js';
 import {paint,listen,speak} from './voice.js';
+import {control,renderPC} from './computer.js';
 
 const apps={gmail:'Gmail',calendar:'Google Calendar',github:'GitHub',spotify:'Spotify',drive:'Drive',whatsapp:'WhatsApp Web',code:'VS Code',cursor:'Cursor',explorer:'الملفات',notepad:'المفكرة',calculator:'الحاسبة',tasks:'مدير المهام'};
 let profile={routine:[]},items=[],models={models:[],download:{}},ready=false,busy=false,live='',agent=false,jobTimer,jobText,controller,clapStop,mic,activeAlert,conversation=[],modelCheck;
@@ -29,8 +30,9 @@ function display(){
  const hasModel=models.models.includes(profile.model)?profile.model:models.models[0];
  $('status').textContent=!ready?'جارٍ الاتصال':$('mode').value==='Hermes'?'Hermes':hasModel||'الأوامر المحلية';
  $('hint').textContent=$('mode').value==='Hermes'?'تُرسل المهام بعد مراجعتك إلى بوابة Hermes.':models.download.state==='running'?'تنزيل النموذج · '+models.download.percent+'٪':hasModel?'المحادثة على جهازك. الحسابات تتصل بخدماتها عند الطلب.':'فعّل نموذج المحادثة المجاني من إعدادات الذكاء ‹';
+ if($('mode').value==='device')$('hint').textContent='وضع المعاينة · راجع أوامر الجهاز قبل تنفيذها';
  $('send').hidden=busy;$('send').disabled=!query.value.trim()||!ready||busy;$('stop').hidden=!busy;
- for(const id of ['brief','mail','mode','reset','welcome'])$(id).disabled=busy||!ready;
+ for(const id of ['brief','mail','mode','reset','welcome','computer'])$(id).disabled=busy||!ready;
 }
 function list(kind){
  const rows=items.filter(i=>i.kind===kind);$(kind+'Count').textContent=rows.length;
@@ -101,7 +103,7 @@ function show(out,r){
  if(r.text&&(profile.speak||r.greeting)&&!['app','welcome'].includes(r.type)&&!speak(r.text))info('ثبّت صوتاً عربياً محلياً في ويندوز لسماع القراءة.');
  scrollEnd()
 }
-async function ask(q,mode='JARVIS'){
+async function ask(q,mode='JARVIS',appName){
  if(busy||!ready||!q.trim())return;
  q=q.trim();
  if(mode==='Hermes'){
@@ -117,13 +119,16 @@ async function ask(q,mode='JARVIS'){
  busy=true;query.value='';display();const out=begin(q);
  controller=new AbortController();
  try{
-  const result=await api('ask',{text:q,history:conversation},{signal:controller.signal,onText:t=>{out.textContent=t;scrollEnd()}});
-  show(out,result);
+  const endpoint=mode==='device'?'pc/preview':mode==='installed'?'pc/installed':'ask';
+  const payload=mode==='device'?{text:q}:mode==='installed'?{text:appName}:{text:q,history:conversation};
+  const result=await api(endpoint,payload,{signal:controller.signal,onText:t=>{out.textContent=t;scrollEnd()}});
+  if(result.type==='pc')await renderPC(out,result,scrollEnd,()=>control(ask,editCommand,'برامجي'));
+  else show(out,result);
   // Only free-text model conversations enter subsequent prompts. Never include account reads.
   if(result.type==='model')conversation=[...conversation,{role:'user',content:q.slice(-2000)},{role:'assistant',content:result.text.slice(-2000)}].slice(-8);
   if(result.type==='local')await overview();
  }catch(e){
-  out.classList.add('error');out.textContent=controller.signal.aborted?'توقف انتظار الرد. راجع قائمة اليوم قبل إعادة أي تذكير.':e.message;
+  out.classList.add('error');out.textContent=controller.signal.aborted?'توقف انتظار الرد. راجع الجهاز قبل تكرار أي أمر.':e.message;
   if(e.message.includes('النموذج')||e.message.includes('نموذج'))out.parentElement.append(btn('إعداد الذكاء',settings));scrollEnd()
  }finally{controller=null;busy=false;display()}
 }
@@ -250,6 +255,10 @@ function dictate(){
   try{mic.start();$('mic').classList.add('on')}catch{mic=null;info('الميكروفون مشغول.')}
  });
 }
+function editCommand(cmd){
+ $('mode').value='device';query.value=cmd;display();query.focus();
+}
+$('computer').onclick=()=>control(ask,editCommand);
 $('addRem').onclick=$('remind').onclick=()=>add('reminder');$('addNote').onclick=()=>add('note');
 $('addLink').onclick=$('accounts').onclick=accounts;$('refresh').onclick=refresh;
 $('brief').onclick=()=>ask('ملخص اليوم');$('mail').onclick=()=>ask('بريدي');

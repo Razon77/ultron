@@ -16,10 +16,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt
 
 from ultron.connectors import daybook
 from ultron.server import desk_engines as eng
+from ultron.server import desk_pc as pc
+from ultron.server import desk_windows as windows
 from ultron.server.ultron_brain import _accounts_write_guard, _check
 from ultron.server.ultron_safety import _lock, db, log_action, looks_secret, redact
 
@@ -438,10 +440,13 @@ def command(text):
 
 
 @router.post("/ask")
-def ask(data: Query):
+def ask(data: Query, request: Request):
     text = data.text.strip()
     if not text or looks_secret(text):
         raise HTTPException(422, "احذف المفاتيح وكلمات المرور أولاً.")
+    result = pc_request(request, text, False)
+    if result:
+        return result
     result = command(text)
     if result:
         return result
@@ -470,3 +475,137 @@ def start(task: Task):
 @router.post("/hermes/status")
 def poll(job: Control):
     return eng.hermes.poll(job.handle, job.stop)
+
+
+class StrictCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Ticket(StrictCommand):
+    token: str = Field(pattern=r"^[a-zA-Z0-9_-]{32}$")
+
+
+class Choose(Ticket):
+    choice: StrictInt = Field(ge=0, le=20)
+    confirmed: StrictBool
+    phrase: str = Field(default="", max_length=32)
+
+
+class PCText(StrictCommand):
+    text: str = Field(min_length=1, max_length=1500)
+
+
+class Shortcut(StrictCommand):
+    name: str = Field(min_length=1, max_length=36)
+    commands: str = Field(default="", max_length=500)
+    remove: StrictBool = False
+
+
+def pc_request(request, text, preview):
+    try:
+        return pc.route(text, request.app.state.pc, norm, LABELS, preview=preview)
+    except Exception as exc:
+        return pc.text(pc.friendly(exc), failed=True)
+
+
+@router.post("/pc/preview")
+def pc_preview(data: PCText, request: Request):
+    if not data.text.strip() or looks_secret(data.text):
+        raise HTTPException(422, "اكتب طلباً بدون أي مفاتيح أو كلمات مرور.")
+    return pc_request(request, data.text, True) or pc.text(
+        "اختَر أمراً من «جهازي». لم يتم التنفيذ.", failed=True
+    )
+
+
+@router.post("/pc/execute")
+def pc_execute(data: Choose, request: Request):
+    if not data.confirmed:
+        raise HTTPException(422, "يلزم تأكيد الأمر.")
+    try:
+        return request.app.state.pc.execute(data.token, data.choice, data.phrase)
+    except windows.Problem as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/pc/cancel")
+def pc_cancel(data: Ticket, request: Request):
+    return request.app.state.pc.cancel(data.token)
+
+
+@router.get("/pc/shortcuts")
+def pc_shortcuts():
+    return {"shortcuts": pc.shortcuts()}
+
+
+@router.post("/pc/shortcuts")
+def pc_save(data: Shortcut):
+    name = norm(data.name)
+    if (
+        not re.fullmatch(r"[\w \-]{1,36}", name)
+        or looks_secret(data.name)
+        or looks_secret(data.commands)
+    ):
+        raise HTTPException(422, "اكتب اسماً قصيراً بدون رموز خاصة أو أسرار.")
+    try:
+        if not data.remove:
+            pc.resolve(data.commands, norm, LABELS, shortcut=True)
+        return {"shortcuts": pc.save_shortcut(name, data.commands.strip(), data.remove)}
+    except Exception as exc:
+        raise HTTPException(422, pc.friendly(exc)) from None
+
+
+@router.get("/pc/apps")
+def pc_apps(refresh: bool = False):
+    try:
+        return {
+            "apps": sorted(
+                set(name for name, _ in windows.installed(force=refresh)),
+                key=str.casefold,
+            )
+        }
+    except Exception as exc:
+        raise HTTPException(409, pc.friendly(exc)) from None
+
+
+def pc_checks():
+    # Read-only diagnostics. No input events, window changes or power requests.
+    probes = [
+        ("system", lambda: len(windows.status())),
+        ("desktop", lambda: windows.known_folder("Desktop").is_dir()),
+        ("downloads", lambda: windows.known_folder("Downloads").is_dir()),
+        ("windows", lambda: len(windows.windows())),
+        ("audio", lambda: bool(windows.audio())),
+        ("apps", lambda: len(windows.installed(force=True))),
+    ]
+    for name, probe in probes:
+        try:
+            result = probe()
+            ok = bool(result) or name == "windows"
+            yield name, str(result) if type(result) is int else "", ok
+        except Exception:
+            yield name, "", False
+
+
+@router.get("/pc/check")
+def pc_check():
+    return {"windows": windows.WINDOWS, "checks": list(pc_checks())}
+
+
+@router.post("/pc/installed")
+def pc_installed(data: PCText, request: Request):
+    try:
+        apps = [a for a in windows.installed() if a[0] == data.text]
+        if not apps:
+            raise windows.Problem("تغيّرت قائمة البرامج. حدّثها وأعد الاختيار.")
+        choices = [
+            (
+                pc.Step(
+                    "فتح " + a[0] + " · " + a[1],
+                    lambda item=a: windows.dispatch_app(item),
+                ),
+            )
+            for a in apps[:12]
+        ]
+        return request.app.state.pc.issue(choices, force_review=True)
+    except Exception as exc:
+        raise HTTPException(409, pc.friendly(exc)) from None

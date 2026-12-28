@@ -12,7 +12,7 @@
 <body>
 <header class="top">
   <div class="brand"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor"><path d="M20 2 36 11V29L20 38 4 29V11Z" stroke-width="1.5"/><path d="M12 13H27L21 26H13L11 22" stroke-width="3" stroke-linejoin="round"/></svg>JARVIS</div>
-  <nav><button id="accounts" data-i="layers">حساباتي</button><button id="routine" data-i="hand">الترحيب</button><button id="settings" data-i="settings">الإعدادات</button></nav>
+  <nav><button id="computer" data-i="computer">جهازي</button><button id="accounts" data-i="layers">حساباتي</button><button id="routine" data-i="hand">الترحيب</button><button id="settings" data-i="settings">الإعدادات</button></nav>
   <div class="clock"><b dir="ltr" id="time"></b><span id="date"></span><button id="quit" data-i="power" aria-label="خروج"></button></div>
 </header>
 <div id="toast" role="status" hidden></div>
@@ -28,7 +28,7 @@
  <form id="talk">
   <button type="button" id="mic" aria-label="إملاء صوتي" data-i="mic"></button>
   <input id="query" aria-label="رسالة إلى جارفيس" dir="auto" autocomplete="off" maxlength="4000" placeholder="اكتب لجارفيس أو استخدم الميكروفون…">
-  <select id="mode" aria-label="المساعد" dir="ltr"><option>JARVIS</option><option>Hermes</option></select>
+  <select id="mode" aria-label="المساعد" dir="ltr"><option>JARVIS</option><option value="device">جهازي</option><option>Hermes</option></select>
   <button class="send" type="submit" id="send" data-i="up" aria-label="إرسال" disabled></button>
   <button class="send" type="button" id="stop" data-i="stop" aria-label="إيقاف" hidden></button>
  </form>
