@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.9-sk.1',
+    items: [
+      ['Slovenčina na 1.0.9', 'Slovak fork of 1.0.9: the morning brief and the new support bill from 1.0.9, and the whole interface in Slovak when you choose Slovenčina.'],
+    ],
+  },
+  {
     version: '1.0.8-sk.3',
     items: [
       ['Už žiadna zvyšná angličtina', 'The last English corners are Slovak too: the Settings menu and its subtitles, the Voice and language page, the greeting on the main screen, tooltips and the PC settings descriptions.'],
@@ -21,6 +27,13 @@ export const NOTES: Notes[] = [
     version: '1.0.8-sk.1',
     items: [
       ['Slovenčina', 'Slovak fork of 1.0.8: choose Slovenčina in Settings, Voice and language, and Ultron listens, answers and speaks in Slovak. Instant commands, routines, memory and Pilot Áno/Nie work in Slovak too, with or without diacritics. Everything else is unchanged.'],
+    ],
+  },
+  {
+    version: '1.0.9',
+    items: [
+      ['Morning brief', 'Say “morning brief for” and your city once. Ultron tells you the day, the weather and the news, without an AI key.'],
+      ['In a routine', 'Say “when I wake up, volume 40 and morning brief”. After that, “good morning” does both.'],
     ],
   },
   {

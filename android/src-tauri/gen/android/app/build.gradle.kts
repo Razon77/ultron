@@ -22,9 +22,9 @@ android {
         applicationId = "sk.jakub.openultron"
         minSdk = 24
         targetSdk = 37
-        // Slovak fork of 1.0.8: its own version, higher code than the original 1.0.8.
-        versionCode = maxOf(tauriProperties.getProperty("tauri.android.versionCode", "1").toInt(), 1000803)
-        versionName = "1.0.8-sk.3"
+        // Slovak fork of 1.0.9: its own version, higher code than the original 1.0.9.
+        versionCode = maxOf(tauriProperties.getProperty("tauri.android.versionCode", "1").toInt(), 1000901)
+        versionName = "1.0.9-sk.1"
     }
     buildTypes {
         getByName("debug") {
