@@ -7,7 +7,9 @@ import { invoke } from '@tauri-apps/api/core';
 type Notice = { key: string; app: string; who: string; text: string; code: boolean; chat: boolean; canReply: boolean };
 type Ask = { do: 'read'; chats: boolean; from: string } | { do: 'reply'; to: string; text: string };
 
-const FILLER = /^\W*(?:(?:hey|ok|okay)\s+)?(?:ultron[\s,.!]+)?(?:(?:please|can you|could you)\s+)*|(?:[\s,]+(?:please|ultron|sir))*[\s.!?]*$/gi;
+// Not \W: that also strips Hindi letters.
+const START = /^[^\p{L}\p{M}\p{N}]*(?:(?:hey|ok|okay)\s+)?(?:ultron[\s,.!]+)?(?:(?:please|can you|could you)\s+)*/iu;
+const END = /(?:[\s,]+(?:please|ultron|sir))*[\s.!?।]*$/iu;
 const WHAT = '(?:text )?(notifications?|messages?|texts)'; // not "text": "read the text" is for the camera
 const FROM = '(?: (?:from|on|in) (?:my )?(.{2,40}?))?';
 const READ: [RegExp, (m: RegExpMatchArray) => [string, string | undefined]][] = [
@@ -23,10 +25,12 @@ const ON_PHONE = /\s+(?:on|from) (?:my|the|this) phone$/i;
 
 /** What you want with your notifications, or null: then it is something else. *linked*: the PC answers, unless you say "on my phone". */
 export function noticeAsk(said: string, linked = false): Ask | null {
-  const words = said.replace(/’/g, "'").replace(FILLER, '');
+  const all = said.replace(/’/g, "'").trim().replace(START, '');
+  const words = all.replace(END, '');
   if (linked && !ON_PHONE.test(words)) return null;
   const text = words.replace(ON_PHONE, '');
-  const back = text.match(REPLY);
+  // Your words as you said them: a "?" or a "please" at the end belongs to the message.
+  const back = (linked ? text : all).match(REPLY);
   if (back) return { do: 'reply', to: back[1], text: back[2] };
   for (const [pattern, take] of READ) {
     const m = text.match(pattern);
@@ -90,7 +94,7 @@ async function decide(said: string): Promise<string | null> {
   const r = waiting;
   waiting = null;
   if (!r) return null;
-  const word = plain(said.replace(FILLER, ''));
+  const word = plain(said.replace(START, '').replace(END, ''));
   if (NO.test(word)) return 'Not sent.';
   if (!YES.test(word)) return null;
   if (Date.now() > r.until) return 'That was a while ago, so I didn’t send it. Tell me the reply again.';

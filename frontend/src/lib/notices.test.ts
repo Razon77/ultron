@@ -28,6 +28,7 @@ it.each([
   ['Did Ravi text me?', { do: 'read', chats: true, from: 'Ravi' }],
   ['What did I miss?', { do: 'read', chats: false, from: '' }],
   ["Reply to Ravi that I'm on my way", { do: 'reply', to: 'Ravi', text: "I'm on my way" }],
+  ['Ultron, reply to Ravi: can you call me please?', { do: 'reply', to: 'Ravi', text: 'can you call me please?' }],
   ['reply to Ravi Kumar: see you at 8', { do: 'reply', to: 'Ravi Kumar', text: 'see you at 8' }],
 ])('understands: %s', (said, want) => expect(noticeAsk(said)).toEqual(want));
 
@@ -59,6 +60,8 @@ it('replies only after a yes', async () => {
   expect(await noticeCommand('Yes, send it.')).toBe('Sent to Ravi Kumar.');
   expect([phone.sent, replyWaits()]).toEqual([[{ key: 'k', text: "I'm on my way" }], false]);
   expect(await noticeCommand('yes')).toBeNull(); // once
+  await noticeCommand('reply to Ravi: ठीक है');
+  expect(await noticeCommand('हाँ')).toBe('Sent to Ravi Kumar.');
 });
 
 it('does not send on a no, on something else, or much later', async () => {
