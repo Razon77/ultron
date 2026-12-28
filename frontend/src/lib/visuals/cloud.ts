@@ -275,6 +275,39 @@ const PA = [0.1, 0.2, 0.36, 0.62]; // stream
 const BC = [0.012, 0.025, 0.042, 0.065]; // cubes
 const MAXC = 220;
 const EW = [0.7, 0.7, 0.85, 1.1]; // edge width by colour
+// shape morphing: target crumpled-ball shapes the mass re-forms between
+const NK = 6;
+
+/**
+ * The target shapes, as low-frequency deformations of the shell (target 0 is the original):
+ * anisotropic scale, a twist about the vertical axis, lobes (bulges, or dents when negative)
+ * toward an axis, and a little smooth noise. Every target also slides each sheet over the
+ * shell and lays down fresh creases, so moving between targets reads as re-crumpling.
+ */
+type ShapeField = {
+  scale: [number, number, number];
+  twist: number;
+  lobes: [number, number, number, number, number][]; // axis x, y, z, amount, sharpness
+  noise: number;
+};
+const FIELDS: ShapeField[] = [
+  { scale: [1, 1, 1], twist: 0, lobes: [], noise: 0 },
+  // wide and flat, like a cushion pressed from above
+  { scale: [1.1, 0.86, 1.08], twist: 0.2, lobes: [[0, 1, 0, -0.12, 2]], noise: 0.05 },
+  // tall and narrow, twisted
+  { scale: [0.84, 1.24, 0.88], twist: 0.6, lobes: [[0, -1, 0, 0.12, 2]], noise: 0.05 },
+  // lopsided: a heavy lobe low on one side
+  { scale: [1, 0.95, 1], twist: 0, lobes: [[0.75, 0.35, 0.45, 0.34, 2], [-0.75, -0.3, -0.45, -0.14, 1]], noise: 0.06 },
+  // a deep dent pushed into one side
+  { scale: [1.08, 0.94, 1.04], twist: -0.35, lobes: [[-0.65, -0.4, -0.55, -0.4, 4], [0.5, 0.3, 0.6, 0.1, 2]], noise: 0.05 },
+  // two lobes pulled apart and twisted, a peanut of foil
+  { scale: [1.06, 0.88, 1], twist: 0.95, lobes: [[-0.6, -0.55, 0.55, 0.26, 3], [0.65, 0.45, -0.5, 0.22, 3]], noise: 0.04 },
+];
+// per phase: seconds between new shapes (min + random span) and seconds a blend takes
+const HOLD0 = [8, 5, 2, 4];
+const HOLD1 = [6, 3, 2, 3];
+const BLEND0 = [4, 3, 1.1, 2];
+const BLEND1 = [2, 1, 0.6, 1];
 
 // ------------------------------------------------------------------------------------------
 
@@ -311,6 +344,40 @@ class CloudLook implements Visual {
   private readonly vph = new Float32Array(MAXV);
   private readonly vsp = new Float32Array(MAXV);
   private readonly vUsed = new Uint8Array(MAXV);
+  // shape morphing: where each vertex sits on its sheet, and each target shape
+  private readonly vgu = new Float32Array(MAXV);
+  private readonly vgv = new Float32Array(MAXV);
+  private readonly vSh = new Uint8Array(MAXV);
+  private readonly vjit = new Float32Array(MAXV); // jitter and ribbon curl, kept through morphs
+  private readonly vn1 = new Float32Array(MAXV); // phases of the slow drift field
+  private readonly vn2 = new Float32Array(MAXV);
+  private readonly shC = new Float32Array(NS * 3);
+  private readonly shT1 = new Float32Array(NS * 3);
+  private readonly shT2 = new Float32Array(NS * 3);
+  private readonly shSpan = new Float32Array(NS * 2);
+  private readonly shRs = new Float32Array(NS);
+  private readonly kPX = new Float32Array(NK * MAXV); // target positions before the creases
+  private readonly kPY = new Float32Array(NK * MAXV);
+  private readonly kPZ = new Float32Array(NK * MAXV);
+  private readonly kFold = new Float32Array(NK * NS * 12); // [target][sheet][fold] angle, freq, amp, phase
+  private readonly mW = new Float64Array(NK); // blend weights, critically damped springs
+  private readonly mV = new Float64Array(NK);
+  private readonly actK = new Uint8Array(NK);
+  private readonly actW = new Float32Array(NK);
+  private readonly fCos = new Float32Array(NS * 3); // blended creases this frame
+  private readonly fSin = new Float32Array(NS * 3);
+  private readonly fFq = new Float32Array(NS * 3);
+  private readonly fAm = new Float32Array(NS * 3);
+  private readonly fPh = new Float32Array(NS * 3);
+  private goal = 0;
+  private prevGoal = 0;
+  private holdAcc = 0.4;
+  private holdR = 0.5;
+  private blendR = 0.5;
+  private omBoost = 0;
+  private morphCool = 0;
+  private creep = 0;
+  private drift = 0;
   // per frame
   private readonly X = new Float32Array(MAXV);
   private readonly Y = new Float32Array(MAXV);
@@ -469,10 +536,168 @@ class CloudLook implements Visual {
 
   constructor(private readonly ctx: CanvasRenderingContext2D) {
     this.buildMass();
+    this.buildTargets();
     this.buildCracks();
   }
 
   // ---------------------------------------------------------------------------- generation
+
+  /** the target shapes: each slides the sheets, lays fresh creases and bends the whole shell */
+  private buildTargets() {
+    const r = rng(0x3f0a7);
+    const nv = this.nv;
+    const { vgu, vgv, vSh, kPX, kPY, kPZ, kFold, shC, shT1, shT2, shSpan, shRs } = this;
+    const c = new Float32Array(NS * 3);
+    const sp = new Float32Array(NS * 2);
+    const rs = new Float32Array(NS);
+    let hb0 = 0, fb0 = 0, vb0 = 0;
+    for (let k = 0; k < NK; k++) {
+      const F = FIELDS[k];
+      for (let s = 0; s < NS; s++) {
+        if (k === 0) {
+          c[s * 3] = shC[s * 3]; c[s * 3 + 1] = shC[s * 3 + 1]; c[s * 3 + 2] = shC[s * 3 + 2];
+          sp[s * 2] = shSpan[s * 2]; sp[s * 2 + 1] = shSpan[s * 2 + 1];
+          rs[s] = shRs[s];
+          continue;
+        }
+        // slide the sheet across the shell, stretch it a little, move it in or out
+        const su = gauss(r) * 0.12, sv = gauss(r) * 0.12;
+        let x = shC[s * 3] + shT1[s * 3] * su + shT2[s * 3] * sv;
+        let y = shC[s * 3 + 1] + shT1[s * 3 + 1] * su + shT2[s * 3 + 1] * sv;
+        let z = shC[s * 3 + 2] + shT1[s * 3 + 2] * su + shT2[s * 3 + 2] * sv;
+        const l = Math.hypot(x, y, z) || 1;
+        c[s * 3] = x / l; c[s * 3 + 1] = y / l; c[s * 3 + 2] = z / l;
+        sp[s * 2] = shSpan[s * 2] * (0.85 + 0.3 * r());
+        sp[s * 2 + 1] = shSpan[s * 2 + 1] * (0.85 + 0.3 * r());
+        rs[s] = shRs[s] * (0.92 + 0.16 * r());
+        // fresh creases (same ranges as the original sheets)
+        const o = (k * NS + s) * 12;
+        kFold[o] = r() * Math.PI; kFold[o + 1] = 1.4 + 2.2 * r(); kFold[o + 2] = 0.05 + 0.05 * r(); kFold[o + 3] = r();
+        kFold[o + 4] = r() * Math.PI; kFold[o + 5] = 1.8 + 2.4 * r(); kFold[o + 6] = 0.03 + 0.04 * r(); kFold[o + 7] = r();
+        kFold[o + 8] = r() * Math.PI; kFold[o + 9] = 2.5 + 2.5 * r(); kFold[o + 10] = 0.02 + 0.03 * r(); kFold[o + 11] = r();
+      }
+      const n1x = gauss(r) * 1.6, n1y = gauss(r) * 1.6, n1z = gauss(r) * 1.6, n1p = r() * TAU;
+      const n2x = gauss(r) * 2.2, n2y = gauss(r) * 2.2, n2z = gauss(r) * 2.2, n2p = r() * TAU;
+      let hb = 0, fb = 0, vb = 0;
+      const base = k * MAXV;
+      for (let i = 0; i < nv; i++) {
+        if (!this.vUsed[i]) continue;
+        const s = vSh[i];
+        const gu = vgu[i], gv = vgv[i];
+        let x = c[s * 3] + shT1[s * 3] * gu * sp[s * 2] + shT2[s * 3] * gv * sp[s * 2 + 1];
+        let y = c[s * 3 + 1] + shT1[s * 3 + 1] * gu * sp[s * 2] + shT2[s * 3 + 1] * gv * sp[s * 2 + 1];
+        let z = c[s * 3 + 2] + shT1[s * 3 + 2] * gu * sp[s * 2] + shT2[s * 3 + 2] * gv * sp[s * 2 + 1];
+        const l = Math.hypot(x, y, z) || 1;
+        x /= l; y /= l; z /= l;
+        let rad = rs[s];
+        for (const [ax, ay, az, amt, pw] of F.lobes) {
+          const al = Math.hypot(ax, ay, az) || 1;
+          const d = (x * ax + y * ay + z * az) / al;
+          if (d > 0) rad *= 1 + amt * Math.pow(d, pw);
+        }
+        rad *= 1 + F.noise * 0.5 * (Math.sin(x * n1x + y * n1y + z * n1z + n1p) + Math.sin(x * n2x + y * n2y + z * n2z + n2p));
+        x *= rad * F.scale[0]; y *= rad * F.scale[1]; z *= rad * F.scale[2];
+        if (F.twist !== 0) {
+          const a = F.twist * y, ca = Math.cos(a), sa = Math.sin(a);
+          const x1 = x * ca + z * sa;
+          z = -x * sa + z * ca;
+          x = x1;
+        }
+        kPX[base + i] = x; kPY[base + i] = y; kPZ[base + i] = z;
+        hb = Math.max(hb, Math.hypot(x, z));
+        vb = Math.max(vb, Math.abs(y));
+        fb = Math.max(fb, Math.hypot(x, y, z));
+      }
+      if (k === 0) { hb0 = hb; fb0 = fb; vb0 = vb; }
+      // size budget: every shape stays inside the original's footprint (a touch inside it at the
+      // sides, so it clears the panels at any turn), a little taller at most
+      const fit = Math.min(k === 0 ? 0.97 : (0.96 * hb0) / (hb || 1), (1.25 * fb0) / (fb || 1), (1.12 * vb0) / (vb || 1), 1);
+      for (let i = 0; i < nv; i++) {
+        kPX[base + i] *= fit; kPY[base + i] *= fit; kPZ[base + i] *= fit;
+      }
+    }
+    // the slow drift field: two low-frequency waves over the shell
+    for (let i = 0; i < nv; i++) {
+      const x = this.vdx[i], y = this.vdy[i], z = this.vdz[i];
+      this.vn1[i] = 1.7 * x + 1.1 * y - 1.3 * z;
+      this.vn2[i] = -1.2 * x + 2.0 * y + 1.5 * z;
+    }
+    this.mW[0] = 1;
+  }
+
+  /** start re-forming toward another shape, never the one just left */
+  private retarget() {
+    const r = this.rand;
+    let k = this.goal;
+    for (let tries = 0; tries < 8 && (k === this.goal || k === this.prevGoal); tries++) k = Math.floor(r() * NK);
+    if (k === this.goal) k = (this.goal + 1) % NK;
+    this.prevGoal = this.goal;
+    this.goal = k;
+    this.holdAcc = 0;
+    this.holdR = r();
+    this.blendR = r();
+  }
+
+  /** advance the shape blend: pick new targets on the phase's pace, spring the weights to them */
+  private morph(dt: number) {
+    const w = this.m.w;
+    const slow = 1 + 2 * (1 - this.m.pulse); // three times slower with reduced motion
+    let hold = 0, blend = 0;
+    for (let p = 0; p < 4; p++) {
+      hold += w[p] * (HOLD0[p] + HOLD1[p] * this.holdR);
+      blend += w[p] * (BLEND0[p] + BLEND1[p] * this.blendR);
+    }
+    this.holdAcc += dt / (Math.max(0.5, hold) * slow);
+    if (this.holdAcc >= 1) this.retarget();
+    // a critically damped spring per weight, solved exactly: frame-rate independent, eased in
+    // and out, and a new target picks up from the current velocity instead of snapping
+    this.omBoost *= Math.exp(-dt * 0.7);
+    const om = Math.max(4.7 / (Math.max(0.3, blend) * slow), this.omBoost);
+    const e = Math.exp(-om * dt);
+    let n = 0;
+    for (let k = 0; k < NK; k++) {
+      const g = k === this.goal ? 1 : 0;
+      const y = this.mW[k] - g;
+      const tmp = (this.mV[k] + om * y) * dt;
+      this.mW[k] = g + (y + tmp) * e;
+      this.mV[k] = (this.mV[k] - om * tmp) * e;
+      // settled: snap the last sliver so idle targets drop out of the vertex loop
+      if (Math.abs(this.mW[k] - g) < 2e-4 && Math.abs(this.mV[k]) < 2e-3) {
+        this.mW[k] = g;
+        this.mV[k] = 0;
+      }
+      if (this.mW[k] !== 0) {
+        this.actK[n] = k;
+        this.actW[n] = this.mW[k];
+        n++;
+      }
+    }
+    // the creases of every sheet, blended between the targets and always creeping
+    const amt = this.m.amt;
+    this.creep += dt * (0.025 + 0.06 * w[THINK]) * amt;
+    for (let s = 0; s < NS; s++) {
+      for (let q = 0; q < 3; q++) {
+        let a = 0, f = 0, am = 0, ph = 0;
+        for (let j = 0; j < n; j++) {
+          const o = (this.actK[j] * NS + s) * 12 + q * 4;
+          const wk = this.actW[j];
+          a += wk * this.kFold[o];
+          f += wk * this.kFold[o + 1];
+          am += wk * this.kFold[o + 2];
+          ph += wk * this.kFold[o + 3];
+        }
+        const o = s * 3 + q;
+        this.fCos[o] = Math.cos(a);
+        this.fSin[o] = Math.sin(a);
+        this.fFq[o] = f;
+        this.fAm[o] = am;
+        this.fPh[o] = ph + this.creep * (q === 1 ? -1 : 1) * (0.7 + 0.3 * q);
+      }
+    }
+    return n;
+  }
+
+  // ---------------------------------------------------------------------------- shell
 
   /** the crumpled shell: folded, torn membrane patches on jittered spherical shells */
   private buildMass() {
@@ -545,6 +770,15 @@ class CloudLook implements Visual {
       const fm = [0.05 + 0.05 * r(), 0.03 + 0.04 * r(), 0.02 + 0.03 * r()];
       const fp = [r(), r(), r()];
       const curlP = r() * TAU;
+      this.shC[s * 3] = ccx; this.shC[s * 3 + 1] = ccy; this.shC[s * 3 + 2] = ccz;
+      this.shT1[s * 3] = t1x; this.shT1[s * 3 + 1] = t1y; this.shT1[s * 3 + 2] = t1z;
+      this.shT2[s * 3] = t2x; this.shT2[s * 3 + 1] = t2y; this.shT2[s * 3 + 2] = t2z;
+      this.shSpan[s * 2] = spanU; this.shSpan[s * 2 + 1] = spanV;
+      this.shRs[s] = rs;
+      for (let q = 0; q < 3; q++) {
+        const o = (s * 3 + q) * 4; // target 0 keeps the original creases
+        this.kFold[o] = fa[q]; this.kFold[o + 1] = ff[q]; this.kFold[o + 2] = fm[q]; this.kFold[o + 3] = fp[q];
+      }
       base[0] = nv;
       for (let j = 0; j < G; j++) {
         for (let i = 0; i < G; i++) {
@@ -555,11 +789,15 @@ class CloudLook implements Visual {
           lgv[li] = gv;
           const edgeness = Math.min(1, Math.hypot(gu, gv) / 1.1);
           let off = gauss(r) * 0.012;
+          // torn edges curl into ribbons
+          off += 0.05 * edgeness * edgeness * edgeness * Math.sin(Math.atan2(gv, gu) * 3 + curlP);
+          this.vjit[nv] = off;
+          this.vgu[nv] = gu;
+          this.vgv[nv] = gv;
+          this.vSh[nv] = s;
           for (let q = 0; q < 3; q++) {
             off += fm[q] * (tri(ff[q] * (gu * Math.cos(fa[q]) + gv * Math.sin(fa[q])) + fp[q]) * 2 - 1);
           }
-          // torn edges curl into ribbons
-          off += 0.05 * edgeness * edgeness * edgeness * Math.sin(Math.atan2(gv, gu) * 3 + curlP);
           let dx = ccx + (t1x * gu * spanU + t2x * gv * spanV);
           let dy = ccy + (t1y * gu * spanU + t2y * gv * spanV);
           let dz = ccz + (t1z * gu * spanU + t2z * gv * spanV);
@@ -1006,6 +1244,7 @@ class CloudLook implements Visual {
     }
     // speaking: each syllable sends light out from the core, flares the creases and sheds
     this.peakCool -= dt;
+    this.morphCool -= dt;
     const rise = lvS - this.lvPrev;
     this.lvPrev += (lvS - this.lvPrev) * ease(7, dt);
     if (w[SPEAK] > 0.3 && this.peakCool <= 0 && lvS > 0.12 && (rise > 0.05 || this.peakCool < -0.7)) {
@@ -1013,6 +1252,12 @@ class CloudLook implements Visual {
       this.wave(true, 0.5 + 0.6 * lvS, 0.85 + 0.5 * lvS, rand() < 0.5 ? 0 : 2);
       this.pump += (0.03 + 0.05 * lvS) * (0.35 + 0.65 * amt);
       this.coreKick += 0.25 * lvS * (0.3 + 0.7 * calm);
+      // a strong peak pushes the mass toward a new shape, re-formed in about 1.4 s
+      if (lvS > 0.42 && this.morphCool <= 0) {
+        this.retarget();
+        this.omBoost = 4.7 / (1.4 * (1 + 2 * (1 - calm)));
+        this.morphCool = (1.6 + 0.8 * rand()) * (1 + 2 * (1 - calm));
+      }
       if (calm > 0.5) {
         this.flare = Math.max(this.flare, 0.35 + 0.55 * lvS);
         this.shed(Math.round(6 + 16 * lvS), 120 + 200 * lvS);
@@ -1049,16 +1294,47 @@ class CloudLook implements Visual {
     const coreB = (0.75 + 0.12 * w[THINK] + 0.5 * lvL + 0.25 * lvS + Math.min(0.8, this.coreKick)) * gain;
 
     // -------------------------------------------------------------- vertices
+    const nAct = this.morph(dt);
+    const { actK, actW, kPX, kPY, kPZ, vgu, vgv, vSh, fCos, fSin, fFq, fAm, fPh } = this;
+    // thinking folds sharper; the voice deepens them a little
+    const foldGain = 1 + 0.75 * w[THINK] + 0.3 * lvS * amt;
+    this.drift += dt * (0.12 + 0.1 * w[THINK] + 0.08 * w[LISTEN]) * amt;
+    const d1 = this.drift, d2 = this.drift * 1.37 + 2;
+    const driftAmp = 0.02 + 0.012 * amt;
+    // listening: the front of the shell opens toward the viewer
+    const open = w[LISTEN] * (0.035 + 0.06 * lvL) * (0.4 + 0.6 * amt);
     const { X, Y, Z, px, py, vm, vb } = this;
     for (let i = 0; i < this.nv; i++) {
       if (!this.vUsed[i]) continue;
-      const rr = this.vrb[i] * (1 + this.vda[i] * crumAmp * Math.sin(crum * this.vsp[i] + this.vph[i])) * scale;
-      const x = this.vdx[i] * rr, y = this.vdy[i] * rr, z = this.vdz[i] * rr;
+      let x0 = 0, y0 = 0, z0 = 0;
+      for (let j = 0; j < nAct; j++) {
+        const o = actK[j] * MAXV + i;
+        const wk = actW[j];
+        x0 += wk * kPX[o]; y0 += wk * kPY[o]; z0 += wk * kPZ[o];
+      }
+      const s3 = vSh[i] * 3;
+      const gu = vgu[i], gv = vgv[i];
+      let fold = 0;
+      for (let q = s3; q < s3 + 3; q++) {
+        fold += fAm[q] * (tri(fFq[q] * (gu * fCos[q] + gv * fSin[q]) + fPh[q]) * 2 - 1);
+      }
+      const dr = driftAmp * (Math.sin(this.vn1[i] + d1) + Math.sin(this.vn2[i] - d2));
+      const rr =
+        (1 + this.vjit[i] + fold * foldGain + dr) *
+        (1 + this.vda[i] * crumAmp * Math.sin(crum * this.vsp[i] + this.vph[i])) *
+        scale;
+      const x = x0 * rr, y = y0 * rr, z = z0 * rr;
       const x1 = x * cr + z * sr;
       const z1 = -x * sr + z * cr;
       const y2 = y * ct - z1 * st;
-      const z2 = y * st + z1 * ct - fwd;
-      const xs = x1 * SX, ys = y2 * SY;
+      let z2 = y * st + z1 * ct - fwd;
+      let xs = x1 * SX, ys = y2 * SY;
+      if (open > 0) {
+        const fr = open * clamp01(-z2 * 1.3);
+        xs *= 1 + fr;
+        ys *= 1 + fr;
+        z2 -= fr * 0.6;
+      }
       X[i] = xs; Y[i] = ys; Z[i] = z2;
       const p = FOV / (FOV + Math.max(-2, z2));
       const sx = cx + xs * R * p;

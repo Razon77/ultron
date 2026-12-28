@@ -264,6 +264,78 @@ describe('CLOUD', () => {
     expect(badCalls(calls)).toEqual([]);
   });
 
+  for (const reduced of [false, true]) it(`re-forms into a different silhouette over time in idle${reduced ? ' with reduced motion' : ''}, inside the size budget`, () => {
+    const { ctx, calls } = fakeContext();
+    const v = CLOUD.create(ctx);
+    v.resize(1440, 900, 1);
+    /** the membrane outline of one frame: the points of every path that ends in fill() */
+    const outline = (t: number) => {
+      calls.length = 0;
+      v.draw(frame(t, 'idle', { dt: 1 / 20, reduced }));
+      const xs: number[] = [];
+      const ys: number[] = [];
+      let px: number[] = [];
+      let py: number[] = [];
+      for (const c of calls) {
+        if (c.name === 'beginPath') { px = []; py = []; }
+        else if (c.name === 'moveTo' || c.name === 'lineTo') { px.push(c.args[0] as number); py.push(c.args[1] as number); }
+        else if (c.name === 'fill') { xs.push(...px); ys.push(...py); px = []; py = []; }
+      }
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      // radius profile around the box centre in 24 angular bins, normalised by its mean and sorted,
+      // so the slow turn of the mass alone barely registers (about 0.12 without morphing)
+      const ox = (minX + maxX) / 2, oy = (minY + maxY) / 2;
+      const prof = new Array(24).fill(0);
+      for (let i = 0; i < xs.length; i++) {
+        const b = Math.floor(((Math.atan2(ys[i] - oy, xs[i] - ox) / (Math.PI * 2)) + 1) * 24) % 24;
+        prof[b] = Math.max(prof[b], Math.hypot(xs[i] - ox, ys[i] - oy));
+      }
+      const mean = prof.reduce((a, b) => a + b, 0) / 24;
+      // size: the median distance of the facet corners from the stage centre (the panel mask hides
+      // facets far out, so the outline alone would miss a swell)
+      const dist = xs.map((x, i) => Math.hypot(x - 720, ys[i] - 360)).sort((a, b) => a - b);
+      const size = dist[dist.length >> 1];
+      return { aspect: (maxX - minX) / (maxY - minY), size, prof: prof.map((r) => r / mean).sort((a, b) => a - b), minX, maxX, minY, maxY };
+    };
+    // a minute of idle (three with reduced motion, which morphs three times slower); the bounds
+    // are checked every second, so a blend can never jump or swell past the budget unseen
+    const span = reduced ? 3 : 1;
+    const shapes: ReturnType<typeof outline>[] = [];
+    const all: ReturnType<typeof outline>[] = [];
+    let t = 0;
+    for (let i = 0; i < 20 * 60 * span; i++) {
+      t += 1 / 20;
+      if (i % 20 === 0) {
+        const s = outline(t);
+        all.push(s);
+        if (i % (20 * 6 * span) === 0) shapes.push(s);
+      } else {
+        calls.length = 0;
+        v.draw(frame(t, 'idle', { dt: 1 / 20, reduced }));
+      }
+    }
+    let most = 0;
+    for (let i = 0; i < shapes.length; i++) {
+      for (let j = i + 1; j < shapes.length; j++) {
+        const a = shapes[i], b = shapes[j];
+        let d = 0;
+        for (let k = 0; k < 24; k++) d += Math.abs(a.prof[k] - b.prof[k]);
+        most = Math.max(most, d / 24 + Math.abs(Math.log(a.aspect / b.aspect)));
+      }
+    }
+    expect(most).toBeGreaterThan(0.35);
+    // always clear of the side panels (x < 380, x > 1060) and inside the stage
+    // the mass never swells or shrinks much while it re-forms
+    for (const s of all) {
+      expect(s.size / all[0].size).toBeGreaterThan(0.75);
+      expect(s.size / all[0].size).toBeLessThan(1.15);
+      expect(s.minX).toBeGreaterThan(380);
+      expect(s.maxX).toBeLessThan(1060);
+      expect(s.minY).toBeGreaterThan(60);
+      expect(s.maxY).toBeLessThan(720);
+    }
+  }, 30000);
+
   it('draws without an explicit resize, from the canvas size', () => {
     const { ctx, calls } = fakeContext(1440, 900);
     const v = CLOUD.create(ctx);
