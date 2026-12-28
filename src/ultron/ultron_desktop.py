@@ -408,13 +408,21 @@ def stop_server() -> None:
 
 
 def stop_services() -> None:
+    """Stop the services this tray started. The server ends alone (_end_server):
+    apps it opened for the user keep running. The others (OmniRoute, the window
+    with its npm/Vite) open nothing for the user, so their children go too."""
     import psutil
 
-    for p in _CHILDREN:
+    for service_proc in _CHILDREN:
+        if service_proc is _SERVER["proc"]:
+            _end_server(service_proc)
+            continue
         try:
-            for c in psutil.Process(p.pid).children(recursive=True):
-                c.terminate()
-            p.terminate()
+            for child_process in psutil.Process(service_proc.pid).children(
+                recursive=True
+            ):
+                child_process.terminate()
+            service_proc.terminate()
         except psutil.Error:
             pass
 

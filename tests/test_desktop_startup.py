@@ -19,6 +19,9 @@ class FakeProc:
     def poll(self):
         return self.returncode
 
+    def terminate(self):
+        self.returncode = -15
+
 
 @pytest.fixture
 def services(monkeypatch, tmp_path):
@@ -461,6 +464,22 @@ def test_started_services_are_recorded_for_the_next_start(services, monkeypatch)
         "the Ultron server",
         ultron_desktop.ROOT,
     ) in recorded_services
+
+
+def test_quit_leaves_programs_the_server_opened(services, monkeypatch):
+    """Quit ends the server alone; the window's own children (Vite) still go."""
+    import psutil
+
+    monkeypatch.setattr(ultron_desktop, "_uses_local_omniroute", lambda: False)
+    ultron_desktop.ensure_services()
+    ended_servers = []
+    monkeypatch.setattr(ultron_desktop, "_end_server", ended_servers.append)
+    vite = FakeServerProcess(["node", "vite.js"])
+    window = FakeServerProcess(["python.exe", "-m", "ultron.cli", "gui"], [vite])
+    monkeypatch.setattr(psutil, "Process", lambda pid: window)
+    ultron_desktop.stop_services()
+    assert ended_servers == [ultron_desktop._SERVER["proc"]]
+    assert vite.is_terminated
 
 
 # -- signing out or shutting down Windows is no crash ---------------------------------
