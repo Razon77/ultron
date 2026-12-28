@@ -42,6 +42,7 @@ import numpy as np
 
 from ultron import first_run, voice_id
 from ultron.core.paths import get_config_dir
+from ultron.server.browser_control import LINUX_BROWSERS
 
 ROOT = Path(__file__).resolve().parents[2]
 HOME_DIR = get_config_dir()
@@ -340,9 +341,9 @@ def ensure_services() -> list[str]:
         if omni is None:
             log.warning(
                 "OmniRoute isn't installed and no ULTRON_PROVIDER is set, so Ultron "
-                "answers from the local model only. Run 'Start Ultron.cmd --setup' "
-                "to pick a cloud provider, or install OmniRoute "
-                "(npm install -g omniroute)."
+                "answers from the local model only. Run '%s' to pick a cloud "
+                "provider, or install OmniRoute (npm install -g omniroute).",
+                first_run.SETUP_HINT,
             )
             problems.append("No cloud brain set up: answering from the local model")
             want_omni = False
@@ -1001,20 +1002,7 @@ def _find_browser() -> Path | None:
         ),
         None,
     ) or next(  # Linux: any Chromium-family browser can open the HUD as an app window
-        (
-            Path(p)
-            for n in (
-                "microsoft-edge-stable",
-                "microsoft-edge",
-                "chromium",
-                "chromium-browser",
-                "google-chrome-stable",
-                "google-chrome",
-                "brave-browser",
-                "brave",
-            )
-            if not IS_WIN and (p := shutil.which(n))
-        ),
+        (Path(p) for n in LINUX_BROWSERS if not IS_WIN and (p := shutil.which(n))),
         None,
     )
 
