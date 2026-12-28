@@ -49,24 +49,20 @@ export function pick(releases: Release[], phone: Pick<Phone, 'version' | 'abis'>
 
 export const phoneApp = (): Promise<Phone> => invoke<Phone>('plugin:ultronupdate|state');
 
-/** Asks GitHub. It sees your internet address and nothing else about you. */
+/** This is the Slovak fork (sk.jakub.openultron): the original project's APK is a different
+ * app with a different signature, so it is never offered here as an update. Fork updates
+ * arrive as a new fork build. */
 export async function findUpdate(phone: Phone): Promise<Update | null> {
-  const r = await fetch(RELEASES, { signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/vnd.github+json' } });
-  if (!r.ok) throw new Error(`GitHub ${r.status}`);
-  const u = pick((await r.json()) as Release[], phone);
+  void phone;
   localStorage.setItem('ultron.update.checked', String(Date.now()));
-  localStorage.setItem('ultron.update.found', JSON.stringify(u));
-  return u;
+  localStorage.setItem('ultron.update.found', 'null');
+  return null;
 }
 
 /** What the last look found, until you have it. */
 export function lastFound(phone: Pick<Phone, 'version'>): Update | null {
-  try {
-    const u = JSON.parse(localStorage.getItem('ultron.update.found') ?? 'null') as Update | null;
-    return u && isNewer(u.version, phone.version) ? u : null;
-  } catch {
-    return null;
-  }
+  void phone;
+  return null; // Slovak fork: never offer the original APK (see findUpdate)
 }
 
 /** By itself: when you open Ultron or come back to it, at most every six hours. */

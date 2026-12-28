@@ -3,9 +3,9 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
-import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, LOOK_SAID_SK, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
-import { isHindi, replyIn, replyLanguage } from '../lib/language';
+import { isHindi, isSlovak, replyIn, replyLanguage } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
@@ -83,7 +83,7 @@ const isMaleVoice = (id: string) => id[1] === 'm';
 export type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES' | 'sk-SK';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -130,7 +130,7 @@ const PRE_ROLL_S = 0.5; // audio kept from before the voice was noticed
 const RING_S = MAX_UTTERANCE_MS / 1000 + 2;
 const HISTORY_LIMIT = 12;
 const FRESH_KEY = 'ultron.freshFrom'; // history before this (unix s) isn't sent to the model
-const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\W*$|^\W*(ultron\W+)?forget (this|our) (conversation|chat)\W*$/i;
+const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\W*$|^\W*(ultron\W+)?forget (this|our) (conversation|chat)\W*$|^\W*(ultron\W+)?(nov[yý] rozhovor|nov[yý] [čc]at|za[čc]ni odznova|zabudni (tento|n[aá][šs]) rozhovor)\W*$/i;
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
@@ -763,7 +763,7 @@ export function UltronPage() {
     }
     // After Ultron stops, a short answer like "send"/"cancel" is the user,
     // even though the draft read-back contains those words.
-    if (phaseRef.current === 'listening' && /^\s*(send|yes|yeah|ok|cancel|no|nope|haan|nahi|stop)\b/i.test(heard)) return false;
+    if (phaseRef.current === 'listening' && /^\s*(send|yes|yeah|ok|cancel|no|nope|haan|nahi|stop|áno|ano|nie|zruš|zrus|pošli|posli|zastav)\b/i.test(heard)) return false;
     const reply: string[] = spokenRef.current.toLowerCase().match(/[a-z0-9']+/g) ?? [];
     const all: string[] = heard.toLowerCase().match(/[a-z0-9']+/g) ?? [];
     // Ignore little words ("the", "to", "it") that match any reply.
@@ -980,14 +980,17 @@ export function UltronPage() {
       new Promise<void>((resolve) => {
         if (runId !== runIdRef.current) return resolve();
         const s = settingsRef.current;
-        // Hindi needs a Hindi voice: an English one mangles it
+        // Hindi and Slovak need their own voice: an English one mangles them
         const hindi = isHindi(text);
+        const slovak = !hindi && (s.lang === 'sk-SK' || isSlovak(text));
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
+        if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : slovak ? 'sk-SK' : s.lang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
         const u = new SpeechSynthesisUtterance(text);
-        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
+        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN')
+          : slovak ? speechSynthesis.getVoices().find((x) => /^sk/i.test(x.lang)) : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
         if (hindi) u.lang = 'hi-IN';
+        if (slovak) u.lang = 'sk-SK';
         u.rate = s.rate;
         u.onend = u.onerror = () => resolve();
         speechSynthesis.speak(u);
@@ -1040,7 +1043,7 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (onPhone() && /^\W*(start |open |turn on )?pilot( mode)?( on)?\W*$/i.test(text)) {
+      if (onPhone() && /^\W*(start |open |turn on |zapni |spusti |otvor )?pilot( mode| režim| rezim)?( on)?\W*$/i.test(text)) {
         if (!flyingRef.current) tapPilot();
         abortRef.current = null;
         return go('idle');
@@ -1058,14 +1061,14 @@ export function UltronPage() {
       }
       const newLook = onPhone() && !task ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
-      const routine = onPhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      const routine = onPhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current, s.lang) : null;
       const command = onPhone() && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
       const did =
-        (task && (await runTask(task, known, abort.signal))) ||
-        (newLook && LOOK_SAID[newLook]) ||
+        (task && (await runTask(task, known, abort.signal, s.lang))) ||
+        (newLook && (s.lang === 'sk-SK' ? LOOK_SAID_SK[newLook] : LOOK_SAID[newLook])) ||
         routine ||
-        (onPhone() && !isSynced() && memoryCommand(text)) ||
-        (command && (await runCommand(command)));
+        (onPhone() && !isSynced() && memoryCommand(text, s.lang)) ||
+        (command && (await runCommand(command, s.lang)));
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });
@@ -1076,7 +1079,7 @@ export function UltronPage() {
         return resume();
       }
       if (onPhone() && flyingRef.current) {
-        const said = await fly(text, loadLink(), abort.signal);
+        const said = await fly(text, loadLink(), abort.signal, s.lang);
         if (runId !== runIdRef.current) return;
         say({ role: 'ultron', text: said });
         go('speaking');
@@ -1089,7 +1092,7 @@ export function UltronPage() {
         historyRef.current = [];
         replyRef.current = '';
         localStorage.setItem(FRESH_KEY, String(Date.now() / 1000));
-        say({ role: 'ultron', text: 'Fresh start.' });
+        say({ role: 'ultron', text: s.lang === 'sk-SK' ? 'Nový rozhovor.' : 'Fresh start.' });
         abortRef.current = null;
         return resume();
       }
@@ -1107,7 +1110,7 @@ export function UltronPage() {
         { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
-      const looked = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
+      const looked = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal, s.lang)) : '';
       if (runId !== runIdRef.current) return;
       const language = replyIn(text, s.lang);
       const messages = [{ role: 'system', content: systemPrompt(s) + looked + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
@@ -2495,6 +2498,7 @@ export function UltronPage() {
                   <option value="en-US">English (US)</option>
                   <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
                   <option value="pt-BR">Português (Brasil)</option>
+                  <option value="sk-SK">Slovenčina</option>
                 </select>
               </Tip>
             </label>

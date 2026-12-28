@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.8-sk.1',
+    items: [
+      ['Slovenčina', 'Slovak fork of 1.0.8: choose Slovenčina in Settings, Voice and language, and Ultron listens, answers and speaks in Slovak. Instant commands, routines, memory and Pilot Áno/Nie work in Slovak too, with or without diacritics. Everything else is unchanged.'],
+    ],
+  },
+  {
     version: '1.0.8',
     items: [
       ['Speak Spanish', 'Choose Español in Settings, Voice and language, and Ultron listens and answers in Spanish. Say “yes” and “no” in English for now.'],

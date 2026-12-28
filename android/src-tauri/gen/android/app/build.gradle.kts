@@ -16,14 +16,15 @@ val tauriProperties = Properties().apply {
 
 android {
     compileSdk = 37
-    namespace = "com.ultron.phone"
+    namespace = "sk.jakub.openultron"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.ultron.phone"
+        applicationId = "sk.jakub.openultron"
         minSdk = 24
         targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        // Slovak fork of 1.0.8: its own version, higher code than the original 1.0.8.
+        versionCode = maxOf(tauriProperties.getProperty("tauri.android.versionCode", "1").toInt(), 1000801)
+        versionName = "1.0.8-sk.1"
     }
     buildTypes {
         getByName("debug") {
