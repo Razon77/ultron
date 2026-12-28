@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseLang, isEnglish, isHindi, pickVoiceFor, replyIn } from './language';
+import { baseLang, isEnglish, isHindi, pickVoiceFor, replyIn, replyLanguage } from './language';
 
 describe('isHindi (which voice reads it)', () => {
   it.each(['आज मौसम अच्छा है', 'YouTube Music खोल दिया, sir', 'नमस्ते'])('Hindi: %s', (t) => expect(isHindi(t)).toBe(true));
@@ -53,5 +53,17 @@ describe('Spanish in a setting', () => {
   // forcing an English voice on Spanish words (which is what it did before).
   it('returns nothing rather than an English voice when the language is missing', () => {
     expect(pickVoiceFor([{ name: 'Ryan', lang: 'en-GB' }], 'es-ES')).toBeUndefined();
+  });
+});
+
+describe('replyLanguage (the language chosen in Settings)', () => {
+  it.each([['es-ES', 'Spanish'], ['pt-BR', 'Brazilian Portuguese'], ['hi-IN', 'Hindi']])('%s, with Gemma too', (lang, name) => {
+    expect(replyLanguage(lang)).toContain(name);
+    expect(replyLanguage(lang, true)).toBe(replyLanguage(lang)); // Gemma answered Portuguese in English
+    expect(replyIn('¿Qué tiempo hace hoy?', lang)).toBe(''); // nothing pulls it back to English
+  });
+  it('English stays English', () => {
+    expect(replyLanguage('en-IN')).toContain('Reply in English.');
+    expect(replyLanguage('en-IN', true)).toContain('Reply in English,');
   });
 });
