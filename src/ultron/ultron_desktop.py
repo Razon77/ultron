@@ -108,6 +108,8 @@ def normalize_stt_text(text: str, fixes: dict[str, str] | None = None) -> str:
             flags=re.I,
         )
     return re.sub(r"\s+", " ", cleaned).strip()
+
+
 _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
 )
