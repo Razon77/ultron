@@ -17,7 +17,10 @@ import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { accentPalette } from '../lib/accent';
 import { CORES } from '../lib/visuals/cores';
-import { LOOKS } from '../lib/visuals/looks';
+import { LOOKS as SCENE_LOOKS } from '../lib/visuals/looks';
+import { CLOUD } from '../lib/visuals/cloud';
+/** Full-stage looks: the four scenes plus Ultron's cloud form. */
+const LOOKS = [CLOUD, ...SCENE_LOOKS];
 import type { Visual, VisualFrame } from '../lib/visuals/types';
 import { AccentPicker } from '../components/AccentPicker';
 import { UltronTour, VOICE } from '../components/UltronTour';
@@ -57,10 +60,10 @@ const USDT = '0x0FCC9898c5b9a3AC2961a05bAcd983405F3Bc584';
 const CUPS = ['coffee', 'chai', 'tea', 'café', 'Kaffee', 'té', 'चाय']; // one cup, every language
 
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
-type Look = 'orb' | 'humanoid' | 'iris' | 'waveform' | 'constellation' | 'halo';
+type Look = 'orb' | 'humanoid' | 'cloud' | 'iris' | 'waveform' | 'constellation' | 'halo';
 /** Looks that fill the stage with a Canvas 2D scene (lib/visuals/looks.ts) instead of the orb. */
 const isScene = (l: string) => LOOKS.some((v) => v.id === l);
-const LOOK_IDS: readonly string[] = ['orb', 'humanoid', 'iris', 'waveform', 'constellation', 'halo'];
+const LOOK_IDS: readonly string[] = ['orb', 'humanoid', 'cloud', 'iris', 'waveform', 'constellation', 'halo'];
 const CORE_IDS: readonly string[] = ['neural', 'classic', 'wire', 'pulse', 'plasma', 'lattice'];
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
