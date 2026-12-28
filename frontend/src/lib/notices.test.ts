@@ -11,7 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     }
   },
 }));
-import { noticeAsk, noticeCommand, readOut, replyWaits } from './notices';
+import { dropReply, noticeAsk, noticeCommand, readOut, replyWaits } from './notices';
 
 const n = (x: object) => ({ key: 'k', app: 'WhatsApp', who: 'Ravi Kumar', text: 'I am outside', code: false, chat: true, canReply: true, ...x });
 const MAIL = n({ key: 'm', app: 'Gmail', who: 'City Power', text: 'Your bill is ready https://x.org/b', chat: false, canReply: false });
@@ -70,6 +70,9 @@ it('does not send on a no, on something else, or much later', async () => {
     expect(await noticeCommand(said)).toBe(answer);
     expect(await noticeCommand('yes')).toBeNull();
   }
+  await noticeCommand('reply to Ravi: hello');
+  dropReply(); // "stop", while listening
+  expect(await noticeCommand('yes')).toBeNull();
   await noticeCommand('reply to Ravi: hello');
   vi.useFakeTimers({ now: Date.now() + 61_000 });
   expect(await noticeCommand('yes')).toContain('a while ago');

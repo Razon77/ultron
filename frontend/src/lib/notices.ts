@@ -73,6 +73,8 @@ const NO = /^(?:no|nope|cancel|stop|don t(?: send(?: it)?)?|do not send(?: it)?|
 /** The reply that waits for your yes. */
 let waiting: { key: string; to: string; text: string; until: number } | null = null;
 export const replyWaits = (): boolean => !!waiting;
+/** "Stop" and "cancel" silence Ultron before anything else hears them: they are a no as well. */
+export const dropReply = (): void => void (waiting = null);
 
 async function notices(): Promise<Notice[] | string> {
   for (let i = 0; ; i++) {
