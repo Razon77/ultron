@@ -8,7 +8,7 @@ Everything you need to run Ultron on your phone. You don't need a PC, and there 
 
 **Phone settings:** [Samsung, Xiaomi, OnePlus and others](#settings-for-your-phone-brand) · [Permissions](#permissions-ultron-asks-for)
 
-**Use it:** [Commands](#what-you-can-say) · [Camera](#use-the-camera) · [Routines](#make-a-routine) · [Teach a task](#teach-ultron-a-task) · [Voice and look](#change-the-voice-and-look)
+**Use it:** [Commands](#what-you-can-say) · [Interpreter](#talk-with-someone-in-another-language) · [Camera](#use-the-camera) · [Routines](#make-a-routine) · [Teach a task](#teach-ultron-a-task) · [Voice and look](#change-the-voice-and-look)
 
 **Help:** [Privacy](#what-leaves-your-phone) · [Update](#update-or-remove-ultron) · [Fix a problem](#fix-a-problem)
 
@@ -185,10 +185,21 @@ With an AI, you can also ask:
 |---|---|
 | Look something up | "Weather in Pune", "What's in the news?", "Who won the match?" |
 | Start your day | "Morning brief for Pune", then just "Morning brief" |
+| Talk with someone in another language | "Tamil interpreter" |
 | Remember something | "Remember that I park on level 3" |
 | Get it back, or delete it | "Where did I park?", "Forget where I park" |
 
 When your PC is linked, it gets the commands. Add "on my phone" to do them on the phone.
+
+## Talk with someone in another language
+
+1. Say "Tamil interpreter", or tap **Interpreter for two**. Put the phone on the table between you. The top half faces the other person.
+2. Tap the microphone on your half and speak. The other person reads and hears it in their language.
+3. The phone then listens to them, and you get your language. It goes on in turns until nobody speaks.
+
+Tap a language to change it. Tap the loudspeaker to hear a sentence again. If the phone has no voice for a language, let them read it.
+
+It can make mistakes. For something important, such as medicine or a contract, ask a person to check.
 
 ## Use the camera
 
@@ -230,6 +241,7 @@ Ultron never learns passwords, codes or card numbers.
 - What you ask goes only to the AI you chose. With Gemma it stays on the phone.
 - Web searches go to DuckDuckGo or Wikipedia, news to Google News, and your city to Open-Meteo.
 - Pilot sends the words on your screen to your AI. Card numbers and one-time codes are hidden first.
+- The interpreter sends each sentence to your AI to translate it. The talk is not saved.
 - Speech is turned into text by your phone's own speech service.
 - Your keys are stored encrypted on the phone and go only to their own AI service.
 

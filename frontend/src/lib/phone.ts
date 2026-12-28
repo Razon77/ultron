@@ -165,14 +165,17 @@ export async function fetchHistory(limit = 30): Promise<HistoryEntry[]> {
 // uses the phone's own recognizer and text-to-speech.
 
 /** Listen for one sentence. Resolves '' on silence or no match. */
-export async function listenOnce(lang: string): Promise<string> {
-  const r = await invoke<{ text?: string }>('plugin:ultronvoice|listen', { lang });
+export async function listenOnce(lang: string, names = true): Promise<string> {
+  const r = await invoke<{ text?: string }>('plugin:ultronvoice|listen', { lang, names });
   return r?.text ?? '';
 }
 
 export async function speakNative(text: string, lang: string, male: boolean, rate: number): Promise<void> {
   await invoke('plugin:ultronvoice|speak', { text, lang, male, rate });
 }
+
+/** Which of these languages the phone has a voice for. Without one Android would read it in English. */
+export const canSay = async (langs: string[]): Promise<string[]> => (await invoke<{ langs?: string[] }>('plugin:ultronvoice|voices', { langs })).langs ?? [];
 
 export function stopNative(): void {
   void invoke('plugin:ultronvoice|stop').catch(() => undefined);

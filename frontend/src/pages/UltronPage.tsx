@@ -31,7 +31,9 @@ import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
+import { PhoneInterpreter } from '../components/PhoneInterpreter';
 import { PhoneVision } from '../components/PhoneVision';
+import { interpretCommand, lastPair, type Pair } from '../lib/interpret';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
@@ -301,6 +303,8 @@ export function UltronPage() {
   const voiceSetupSeen = useRef(-1); // -1: not polled yet
   // Vision mode: the webcam fills the screen and each question carries one frame.
   const [vision, setVision] = useState(false);
+  const [between, setBetween] = useState<Pair | null>(null); // the interpreter's two languages while it is open
+  const openInterpreterRef = useRef<(p: Pair) => void>(() => undefined);
   // Pilot mode: Ultron drives the PC; the server owns it, so this only mirrors and switches it.
   const [pilot, setPilot] = useState('');
   // On a phone, Pilot works in other apps (lib/pilot.ts). It asks for support at every switch-on.
@@ -326,7 +330,7 @@ export function UltronPage() {
   const [scan, setScan] = useState(false); // reading the PC's link code
   const [sheet, setSheet] = useState<Sheet | null>(null);
   // Phone: something covers the whole screen, so the orb or humanoid behind it stops drawing (GPU, battery).
-  const covered = onPhone() && (vision || scan || showSettings || !!setup);
+  const covered = onPhone() && (vision || !!between || scan || showSettings || !!setup);
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   const visionRef = useRef(false);
@@ -1028,6 +1032,12 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
+      const two = onPhone() ? interpretCommand(text, s.lang) : null;
+      if (two) {
+        openInterpreterRef.current(two);
+        abortRef.current = null;
+        return;
+      }
       if (onPhone() && /^\W*(start |open |turn on )?pilot( mode)?( on)?\W*$/i.test(text)) {
         if (!flyingRef.current) tapPilot();
         abortRef.current = null;
@@ -1531,6 +1541,16 @@ export function UltronPage() {
     stopEars();
     void respond(t);
   };
+  /** The interpreter has the microphone and the voice to itself. */
+  const openInterpreter = (p: Pair) => {
+    interrupt();
+    phoneEarsRef.current = false;
+    go('idle');
+    setVision(false);
+    setSheet(null);
+    setBetween(p);
+  };
+  openInterpreterRef.current = openInterpreter;
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
     const t = draft.trim();
@@ -1552,7 +1572,7 @@ export function UltronPage() {
     window.addEventListener('offline', warm);
     return () => window.removeEventListener('offline', warm);
   }, [link, setup]);
-  const quiet = phase === 'idle' && !flying && !(pilotCard || support || vision || sheet || showSettings || scan || setup);
+  const quiet = phase === 'idle' && !flying && !(between || pilotCard || support || vision || sheet || showSettings || scan || setup);
   const [news, setNews] = useState<Notes | null>(null); // once after an update
   const updates = useUpdate(quiet && !news);
   useEffect(() => {
@@ -1561,8 +1581,8 @@ export function UltronPage() {
   const showNews = !!news && quiet && !updates.open;
   const closeNews = () => (notesSeen(updates.mine), setNews(null));
   const goSettings = (page: SettingsPage | null) => (page ? setSettingsPage(page) : setShowSettings(false));
-  useBack(onPhone() && (updates.open || showNews || !!pilotCard || !!support || vision || !!sheet || showSettings || scan || !!setup), () =>
-    updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : setVision(false),
+  useBack(onPhone() && (!!between || updates.open || showNews || !!pilotCard || !!support || vision || !!sheet || showSettings || scan || !!setup), () =>
+    between ? setBetween(null) : updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : setVision(false),
   );
 
   useEffect(() => {
@@ -1809,6 +1829,21 @@ export function UltronPage() {
       style={{ '--acc': accent } as React.CSSProperties}
     >
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} />}
+      {between && (
+        <PhoneInterpreter
+          pair={between}
+          onPair={setBetween}
+          onExit={() => setBetween(null)}
+          onNoBrain={() => {
+            setBetween(null);
+            say({ role: 'system', text: 'The interpreter needs an AI: add a free key, or use Gemma on this phone.' });
+            setSetup('start');
+          }}
+          male={isMaleVoice(settings.kokoroVoice)}
+          rate={settings.rate}
+          accent={accent}
+        />
+      )}
       {vision && !onPhone() && (
         <VisionMode
           onExit={() => setVision(false)}
@@ -1864,6 +1899,7 @@ export function UltronPage() {
           update={!!updates.update}
           onLook={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
           onVision={() => setVision((v) => !v)}
+          onInterpret={() => openInterpreter(lastPair(settings.lang))}
           onSettings={() => (setSettingsPage('menu'), setShowSettings(true))}
           onCore={onCore}
           onDraft={setDraft}

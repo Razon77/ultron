@@ -31,10 +31,17 @@ import com.google.zxing.qrcode.QRCodeReader
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONArray
 
 @InvokeArg
 class ListenArgs {
     var lang: String = "en-US"
+    var names: Boolean = true // help it with Ultron's own words; not while interpreting for other people
+}
+
+@InvokeArg
+class VoicesArgs {
+    var langs: List<String> = emptyList()
 }
 
 @InvokeArg
@@ -55,7 +62,7 @@ class QrArgs {
  * The phone's own ears and voice for the Ultron HUD (Android's WebView has no
  * Web Speech API). listen: one sentence via SpeechRecognizer. speak: Android
  * TextToSpeech, resolved when the sentence finishes. stop: cut both off.
- * qr: the text of a QR code in one camera picture (Android's web BarcodeDetector
+ * voices: which languages it can say. qr: the text of a QR code in one camera picture (Android's web BarcodeDetector
  * needs a Google module many phones lack, and then silently finds nothing).
  * Nothing here talks to the network itself; Android's recognizer may.
  */
@@ -115,7 +122,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                 answer(pending, "") // a newer listen replaces it
             }
             pending = invoke
-            begin(invoke, args.lang)
+            begin(invoke, args)
         }
     }
 
@@ -137,7 +144,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
 
     // One recognizer, reused. Destroying and re-binding it for every sentence makes some
     // phones' recognition service drop the connection: error 11, ERROR_SERVER_DISCONNECTED.
-    private fun begin(invoke: Invoke, lang: String) {
+    private fun begin(invoke: Invoke, args: ListenArgs) {
         if (pending !== invoke) return // stopped or replaced while waiting to retry
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(activity).also { recognizer = it }
         r.setRecognitionListener(object : RecognitionListener {
@@ -158,7 +165,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                         recognizer?.destroy()
                         recognizer = null
                         if (++disconnects <= 3) {
-                            Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, lang) }, 1_000L * disconnects)
+                            Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, args) }, 1_000L * disconnects)
                         } else {
                             disconnects = 0
                             fail(invoke, error)
@@ -177,10 +184,10 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         })
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, args.lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             // Android 13 and newer: words of ours it otherwise hears wrong ("orb mode" became "OB mode")
-            putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", arrayListOf("Ultron", "orb mode", "humanoid mode", "Pilot"))
+            if (args.names) putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", arrayListOf("Ultron", "orb mode", "humanoid mode", "Pilot"))
         })
     }
 
@@ -246,6 +253,16 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         val id = UUID.randomUUID().toString()
         speaking[id] = invoke
         say(id, args)
+    }
+
+    /** Which of these languages this phone has a voice for. */
+    @Command
+    fun voices(invoke: Invoke) {
+        val args = invoke.parseArgs(VoicesArgs::class.java)
+        val t = tts?.takeIf { ttsReady } ?: return invoke.reject("Text-to-speech is not ready")
+        val out = JSObject()
+        out.put("langs", JSONArray(args.langs.filter { t.isLanguageAvailable(Locale.forLanguageTag(it)) >= TextToSpeech.LANG_AVAILABLE }))
+        invoke.resolve(out)
     }
 
     @Command
