@@ -26,6 +26,7 @@ import { Tip } from '../components/Tip';
 import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, pcKeys, routes as phoneRoutes, saveQr, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
+import { noticeCommand, replyWaits } from '../lib/notices';
 import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
@@ -1045,9 +1046,11 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
+      // Your notifications; also the yes or no to a reply, so before anything else.
+      const noticed = onPhone() && !visionRef.current ? await noticeCommand(text, isSynced()) : null;
       // A task you taught comes first: its name may read like a command ("open YouTube and…").
-      const known = onPhone() ? await lessons() : [];
-      const task = onPhone() ? parseTask(text, known.map((l) => l.name)) : null;
+      const known = onPhone() && !noticed ? await lessons() : [];
+      const task = onPhone() && !noticed ? parseTask(text, known.map((l) => l.name)) : null;
       if (task && (task.do === 'learn' || task.do === 'replay')) {
         const state = await pilotState();
         if (state !== 'ready') {
@@ -1056,11 +1059,12 @@ export function UltronPage() {
           return go('idle');
         }
       }
-      const newLook = onPhone() && !task ? lookCommand(text) : null;
+      const newLook = onPhone() && !task && !noticed ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
-      const routine = onPhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
-      const command = onPhone() && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      const routine = onPhone() && !task && !newLook && !noticed ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      const command = onPhone() && !task && !newLook && !noticed && !routine ? parseCommand(text, isSynced()) : null;
       const did =
+        noticed ||
         (task && (await runTask(task, known, abort.signal))) ||
         (newLook && LOOK_SAID[newLook]) ||
         routine ||
@@ -1863,6 +1867,7 @@ export function UltronPage() {
           vision={vision}
           pilot={flying}
           pilotCard={pilotCard}
+          confirm={replyWaits() && phase !== 'thinking'}
           onPilot={tapPilot}
           onPilotCard={(next) => {
             setPilotCard(null);
