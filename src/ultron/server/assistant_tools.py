@@ -338,6 +338,8 @@ def _scheduler() -> None:
             for _id, text in due:
                 push_event("reminder", f"Reminder: {text}")
                 _telegram(f"⏰ Reminder: {text}")
+            from ultron.server import ultron_brain
+
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
             # ponytail: one brief per day, between the set time and noon (PC may boot late).
@@ -345,11 +347,10 @@ def _scheduler() -> None:
                 brief_at
                 and f"{now:%H:%M}" >= brief_at
                 and now.hour < 12
+                and "morning_brief" not in ultron_brain._tools_off()
                 and _kv("brief_sent") != today
             ):
                 _kv("brief_sent", today)
-                from ultron.server import ultron_brain
-
                 text, _ = ultron_brain.reply(
                     "brief", [{"role": "user", "content": "Give me my morning brief."}]
                 )

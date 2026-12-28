@@ -1,6 +1,9 @@
 """A tool switched off in the HUD is neither offered to the model nor run."""
 
 import json
+import time
+from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -114,3 +117,32 @@ def test_an_unrelated_message_is_not_answered_for_a_switched_off_tool(client):
     switch(client, "draft_email", False)
     draft = {"to": "a@b.c", "subject": "s", "body": "b"}
     assert brain._approved("c", draft, "what time is it") is None
+
+
+@pytest.mark.parametrize("off", [False, True])
+def test_the_daily_brief_respects_its_switch(monkeypatch, off):
+    from ultron.server import assistant_tools
+
+    class Stop(Exception):
+        pass
+
+    def one_round(_seconds):
+        raise Stop
+
+    asked = []
+    nine = SimpleNamespace(now=lambda: datetime(2026, 1, 5, 9, 0))
+    clock = SimpleNamespace(time=time.time, sleep=one_round)
+    monkeypatch.delenv("ULTRON_BRIEF_TIME", raising=False)
+    monkeypatch.setattr(assistant_tools, "datetime", nine)
+    monkeypatch.setattr(assistant_tools, "time", clock)
+    monkeypatch.setattr(assistant_tools, "_kv", lambda *a: None)
+    monkeypatch.setattr(assistant_tools, "push_event", lambda *a: None)
+    monkeypatch.setattr(assistant_tools, "_telegram", lambda *a: None)
+    monkeypatch.setattr(
+        brain, "reply", lambda *a: asked.append(a) or ("Good morning.", False)
+    )
+    if off:
+        brain._tools_off_file().write_text('["morning_brief"]', encoding="utf-8")
+    with pytest.raises(Stop):
+        assistant_tools._scheduler()
+    assert len(asked) == (0 if off else 1)

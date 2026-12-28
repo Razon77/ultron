@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -246,3 +248,29 @@ def test_the_failed_orb_uses_the_error_look():
     pytest.importorskip("PIL")
     frames = ultron_desktop.orb_frames("failed", 16)
     assert frames and frames[0].size == (16, 16)
+
+
+def test_no_speech_model_or_mic_until_listening_is_switched_on(monkeypatch):
+    class Loaded(Exception):
+        pass
+
+    app = FakeApp()
+    app.s = {"listening": False}
+    ears = ultron_desktop.Ears(app)
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        app.s["listening"] = len(waits) == 3  # switched on in the tray
+
+    def models():
+        assert app.s["listening"]
+        raise Loaded
+
+    monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace())  # no mic opened
+    monkeypatch.setattr(ultron_desktop.voice_id, "ensure_model", lambda: True)
+    monkeypatch.setattr(ultron_desktop, "time", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(ears, "_models", models)
+    with pytest.raises(Loaded):
+        ears.run()
+    assert len(waits) == 3 and set(app.states) == {"paused"}

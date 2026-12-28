@@ -99,6 +99,7 @@ export type Settings = {
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
+  lowFx?: boolean; // for slow PCs: classic orb at 20 fps, no blur, glow or looping animations
 };
 
 const DEFAULTS: Settings = {
@@ -1667,10 +1668,11 @@ export function UltronPage() {
   }, [log]);
 
   // ------------------------------------------------------- VAD + spectrum loop
+  const core = settings.lowFx ? 'classic' : settings.orb;
   useEffect(() => {
     const canvas = canvasRef.current!;
     // The v3 neural orb needs WebGL2; without it (or if chosen in Settings) the classic web is drawn.
-    const orb = settingsRef.current.orb === 'neural' ? NeuralOrb.create(canvas) : null;
+    const orb = core === 'neural' ? NeuralOrb.create(canvas) : null;
     const g = orb ? null : canvas.getContext('2d');
     const buf = new Float32Array(1024);
     const mesh = orb ? null : makeMesh();
@@ -1741,7 +1743,8 @@ export function UltronPage() {
       // 30 frames a second is plenty on a phone, behind another window, and while thinking:
       // a local model answers on the same graphics chip.
       const calm = onPhone() || p === 'thinking' || !document.hasFocus();
-      if (coveredRef.current || (calm && t - lastT < 30)) return;
+      const gap = settingsRef.current.lowFx ? 48 : calm ? 30 : 0;
+      if (coveredRef.current || document.hidden || t - lastT < gap) return;
       const dpr = Math.min(window.devicePixelRatio || 1, onPhone() ? 1.6 : 2);
       const size = canvas.clientWidth;
       if (canvas.width !== Math.round(size * dpr)) {
@@ -1772,6 +1775,7 @@ export function UltronPage() {
         return;
       }
       if (!g || !mesh) return;
+      lastT = t;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
       const c = size / 2;
@@ -1798,7 +1802,7 @@ export function UltronPage() {
       cancelAnimationFrame(raf);
       orb?.dispose();
     };
-  }, [finishUtterance, stopEars, transcribe, settings.orb, orbRun]);
+  }, [finishUtterance, stopEars, transcribe, core, orbRun]);
 
   // ------------------------------------------------------------------- view
   const accent = ACCENTS[settings.accent].c;
@@ -1817,7 +1821,7 @@ export function UltronPage() {
 
   return (
     <div
-      className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
+      className={`jv ${onPhone() ? 'jv-phone' : ''} ${settings.lowFx ? 'jv-lite' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
       style={{ '--acc': accent } as React.CSSProperties}
     >
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} />}
@@ -1880,7 +1884,7 @@ export function UltronPage() {
           onCore={onCore}
           onDraft={setDraft}
           onAsk={ask}
-          orb={<canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
+          orb={<canvas key={`${core}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (
               <ol className="jv-feed">
@@ -2032,7 +2036,7 @@ export function UltronPage() {
               <g className="jv-spin"><circle cx="200" cy="200" r="132" strokeWidth="4" strokeDasharray="90 740" /></g>
             </svg>
             {/* remounted when the orb style changes: a canvas keeps its first context type */}
-            <canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />
+            <canvas key={`${core}${orbRun}`} ref={canvasRef} className="jv-canvas" />
           </button>
           <div className="jv-status" role="status">
             <span className="jv-dot" />
@@ -2464,6 +2468,11 @@ export function UltronPage() {
                   <option value="classic">Classic web (lighter, no WebGL)</option>
                 </select>
               </Tip>
+            </label>
+
+            <label className="jv-check">
+              <input type="checkbox" checked={!!settings.lowFx} onChange={(e) => update({ lowFx: e.target.checked })} />
+              Low effects (for slower PCs: classic orb, fewer animations, no blur)
             </label>
 
             <label>
@@ -3136,4 +3145,8 @@ const CSS = `
   .jv-rings g,.jv-dots,.jv-dot{animation:none!important}
   .jv-scrim,.jv-drawer{animation:none}
 }
+/* Low effects: only looping animations stop; one-shot ones must still reach their end state. */
+.jv-lite .jv-rings g,.jv-lite .jv-spin,.jv-lite .jv-dots,.jv-lite .jv-dot,.jv-lite [class*="jv-pulse-"],.jv-lite .jv-voice-rec{animation:none!important}
+.jv-lite .jv-panel,.jv-lite .jv-bar{backdrop-filter:none}
+.jv-lite .jv-rings,.jv-lite .jv-track svg,.jv-lite .jv-ring .fg{filter:none!important}
 `;

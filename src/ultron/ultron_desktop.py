@@ -773,9 +773,14 @@ class Ears:
     def run(self) -> None:
         import sounddevice as sd
 
+        voice_id.ensure_model()  # first start: fetch it now, for the voice setup
+        # With listening off, leave the mic closed and the speech models (hundreds of
+        # MB) unloaded until it is switched on in the tray.
+        while not self.app.s["listening"]:
+            self.app.set_state("paused")
+            time.sleep(1)
         wake, stt = self._models()
         log.info("Ears ready")
-        voice_id.ensure_model()  # first start: fetch it now, for the voice setup
         while True:
             self.restart.clear()
             dev = pick_mic(self.app.s["mic"])
