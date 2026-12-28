@@ -2956,6 +2956,87 @@ class _Persona(BaseModel):
     style_text: str | None = Field(None, max_length=2000)
 
 
+# Settings -> Desktop orb: the small always-on-top orb the desktop app draws. Kept on
+# the PC like the name, so the desktop app (a separate process) can read it.
+WIDGET_DEFAULTS: dict[str, Any] = {
+    "label": "name",  # "name" or "off"
+    "label_style": "auto",  # auto = U·L·T·R·O·N when 8 letters or fewer, else capitals
+    "label_color": "accent",  # accent | white | grey | original
+    "tint": "accent",  # accent = the HUD's accent colour; original = Ultron red
+    "size": "medium",  # small | medium | large
+    "idle_opacity": 90,  # percent, while Ultron is idle
+    "accent": "#e8243d",  # the HUD's accent, as shown on screen
+    "accent_text": "#f0485a",  # the accent lifted to read as text
+}
+_WIDGET_CHOICES: dict[str, tuple[str, ...]] = {
+    "label": ("name", "off"),
+    "label_style": ("auto", "dotted", "caps", "plain"),
+    "label_color": ("accent", "white", "grey", "original"),
+    "tint": ("accent", "original"),
+    "size": ("small", "medium", "large"),
+}
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _widget_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "widget.json"
+
+
+def widget_style() -> dict[str, Any]:
+    """The desktop orb's look; anything missing or invalid falls back to the default."""
+    try:
+        saved = json.loads(_widget_file().read_text(encoding="utf-8"))
+        saved = saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        saved = {}
+    out = dict(WIDGET_DEFAULTS)
+    for k, choices in _WIDGET_CHOICES.items():
+        if saved.get(k) in choices:
+            out[k] = saved[k]
+    if isinstance(saved.get("idle_opacity"), int) and 30 <= saved["idle_opacity"] <= 100:
+        out["idle_opacity"] = saved["idle_opacity"]
+    for k in ("accent", "accent_text"):
+        if isinstance(saved.get(k), str) and _HEX.match(saved[k]):
+            out[k] = saved[k].lower()
+    return out
+
+
+class _Widget(BaseModel):
+    label: str | None = Field(None, max_length=12)
+    label_style: str | None = Field(None, max_length=12)
+    label_color: str | None = Field(None, max_length=12)
+    tint: str | None = Field(None, max_length=12)
+    size: str | None = Field(None, max_length=12)
+    idle_opacity: int | None = Field(None, ge=30, le=100)
+    accent: str | None = Field(None, max_length=7)
+    accent_text: str | None = Field(None, max_length=7)
+
+
+@ultron_router.get("/v1/ultron/widget")
+def ultron_widget(request: Request) -> dict[str, Any]:
+    _check(request)
+    return widget_style()
+
+
+@ultron_router.post("/v1/ultron/widget")
+def ultron_set_widget(req: _Widget, request: Request) -> dict[str, Any]:
+    """Settings -> Desktop orb. The desktop app picks the change up within a second."""
+    _check(request, json_body=True)
+    data = widget_style()
+    for k, v in req.model_dump(exclude_none=True).items():
+        if k in _WIDGET_CHOICES and v not in _WIDGET_CHOICES[k]:
+            raise HTTPException(status_code=422, detail=f"Unknown {k}: {v}")
+        if k in ("accent", "accent_text") and not _HEX.match(v):
+            raise HTTPException(status_code=422, detail=f"{k} must be #rrggbb")
+        data[k] = v.lower() if k in ("accent", "accent_text") else v
+    path = _widget_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return widget_style()
+
+
 @ultron_router.get("/v1/ultron/persona")
 def ultron_persona(request: Request) -> dict[str, Any]:
     _check(request)

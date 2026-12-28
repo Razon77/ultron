@@ -14,7 +14,7 @@ const settings: Props['settings'] = {
   replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', orb: 'neural',
   accentHex: '', palette: 'neutral', glass: 'liquid', glow: false, gradients: false, activeStyle: 'brutal', labels: 'sentence', brackets: false, grid: false,
   ringsIdle: false, coreTone: 'deep', statusLine: 'problems', motion: 'system',
-  wordmark: 'live', accentName: true, accentSpeaker: true, accentTitles: true, accentStatus: true, accentSelection: true, name: 'Ultron', customStyle: '', sidebars: true, dock: dockOf(undefined), dockOrder: orderOf(undefined), projectPath: '', weatherPlace: '',
+  wordmark: 'live', accentName: true, accentSpeaker: true, accentTitles: true, accentStatus: true, accentSelection: true, orbLabel: 'name', orbLabelStyle: 'auto', orbLabelColor: 'accent', orbTint: 'accent', orbSize: 'medium', orbIdleOpacity: 90, name: 'Ultron', customStyle: '', sidebars: true, dock: dockOf(undefined), dockOrder: orderOf(undefined), projectPath: '', weatherPlace: '',
 };
 const quiet: Props['updates'] = { mine: '1.0.6', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
 const color = (label: string) => ({ label, c: '#f00' });

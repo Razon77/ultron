@@ -133,6 +133,13 @@ export type Settings = {
   accentTitles: boolean; // panel titles (Transcript, System, Now) and the Settings headings
   accentStatus: boolean; // the status line while listening, thinking or speaking
   accentSelection: boolean; // selected text and the text cursor
+  // Settings -> Desktop orb: the small always-on-top orb the desktop app draws (kept on the PC in widget.json)
+  orbLabel: 'name' | 'off';
+  orbLabelStyle: 'auto' | 'dotted' | 'caps' | 'plain';
+  orbLabelColor: 'accent' | 'white' | 'grey' | 'original';
+  orbTint: 'accent' | 'original';
+  orbSize: 'small' | 'medium' | 'large';
+  orbIdleOpacity: number; // 30-100
   name: string; // what Ultron is called: on screen, in its replies and as the wake word
   customStyle: string; // Settings -> Replies -> Write my own (100 words at most)
   sidebars: boolean; // show the side panels at all
@@ -168,6 +175,12 @@ const STYLE_DEFAULTS = {
   accentTitles: true,
   accentStatus: true,
   accentSelection: true,
+  orbLabel: 'name',
+  orbLabelStyle: 'auto',
+  orbLabelColor: 'accent',
+  orbTint: 'accent',
+  orbSize: 'medium',
+  orbIdleOpacity: 90,
 } satisfies Partial<Settings>;
 
 const DEFAULTS: Settings = {
@@ -613,6 +626,22 @@ export function UltronPage() {
     }, 600);
     return () => clearTimeout(id);
   }, [settings.name, settings.customStyle]);
+  // Settings -> Desktop orb lives on the PC, where the desktop app reads it.
+  useEffect(() => {
+    if (onPhone()) return;
+    const id = setTimeout(() => {
+      void fetch(hub() + '/v1/ultron/widget', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: settings.orbLabel, label_style: settings.orbLabelStyle, label_color: settings.orbLabelColor,
+          tint: settings.orbTint, size: settings.orbSize, idle_opacity: Math.round(settings.orbIdleOpacity),
+          accent: palette.hex, accent_text: palette.text,
+        }),
+      }).catch(() => {});
+    }, 500);
+    return () => clearTimeout(id);
+  }, [settings.orbLabel, settings.orbLabelStyle, settings.orbLabelColor, settings.orbTint, settings.orbSize, settings.orbIdleOpacity, palette.hex, palette.text]);
   const setReplyStyle = (style: ReplyStyle | 'custom') => {
     update({ replyStyle: style });
     if (onPhone() && !isSynced()) return;
@@ -2811,6 +2840,49 @@ export function UltronPage() {
                   {WORDMARKS.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
                 </select>
               </label>
+              {!onPhone() && (
+                <fieldset className="jv-style">
+                  <legend>Desktop orb</legend>
+                  <label>
+                    <span>Name under the orb</span>
+                    <select value={settings.orbLabel === 'off' ? 'off' : settings.orbLabelStyle} onChange={(e) => (e.target.value === 'off' ? update({ orbLabel: 'off' }) : update({ orbLabel: 'name', orbLabelStyle: e.target.value as Settings['orbLabelStyle'] }))}>
+                      <option value="auto">Spaced capitals with dots when 8 letters or fewer</option>
+                      <option value="dotted">Always spaced capitals with dots</option>
+                      <option value="caps">Capitals</option>
+                      <option value="plain">As written</option>
+                      <option value="off">Hidden</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Name colour</span>
+                    <select value={settings.orbLabelColor} onChange={(e) => update({ orbLabelColor: e.target.value as Settings['orbLabelColor'] })}>
+                      <option value="accent">Accent colour</option>
+                      <option value="white">White</option>
+                      <option value="grey">Grey</option>
+                      <option value="original">Original red</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Orb colour</span>
+                    <select value={settings.orbTint} onChange={(e) => update({ orbTint: e.target.value as Settings['orbTint'] })}>
+                      <option value="accent">Accent colour</option>
+                      <option value="original">Original red</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Size</span>
+                    <select value={settings.orbSize} onChange={(e) => update({ orbSize: e.target.value as Settings['orbSize'] })}>
+                      <option value="small">Small</option>
+                      <option value="medium">Medium</option>
+                      <option value="large">Large</option>
+                    </select>
+                  </label>
+                  <label>
+                    Visibility when idle <output>{Math.round(settings.orbIdleOpacity)}%</output>
+                    <input type="range" min="30" max="100" step="5" value={settings.orbIdleOpacity} onChange={(e) => update({ orbIdleOpacity: Number(e.target.value) })} />
+                  </label>
+                </fieldset>
+              )}
               <fieldset className="jv-style">
                 <legend>Accent colour in text</legend>
                 <label className="jv-check"><input type="checkbox" checked={settings.accentName} onChange={(e) => update({ accentName: e.target.checked })} /> Name in the corner</label>
