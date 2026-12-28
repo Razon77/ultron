@@ -9,7 +9,8 @@ import { NOTES } from '../lib/releaseNotes';
 
 type Props = Parameters<typeof PhoneSettings>[0];
 const settings: Props['settings'] = {
-  accent: 'ultron', ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma', rate: 1, model: 'ultron-free',
+  accent: 'ultron', ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma',
+  phoneStyle: 'jarvis', phoneEngine: 'auto', rate: 1, model: 'ultron-free',
   replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', orb: 'neural',
 };
 const quiet: Props['updates'] = { mine: '1.0.6', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
@@ -20,7 +21,7 @@ const html = (page: SettingsPage, more: Partial<Props> = {}) =>
       accents={{ ultron: color('Ultron red'), neon: color('Neon'), arc: color('Arc'), crimson: color('Crimson'), gold: color('Gold'), emerald: color('Emerald'), violet: color('Violet') }}
       pcVoices={[['bm_george', 'George'], ['bf_emma', 'Emma']]} phoneVoices={[]} link={loadLink()} linked={false} onLink={vi.fn()} onSave={vi.fn()}
       onScan={vi.fn()} onForget={vi.fn()} adhd={null} onAdhd={vi.fn()} supporter={null} onKey={vi.fn()} onSupport={vi.fn()}
-      updates={quiet} {...more} />,
+      onTestVoice={vi.fn()} updates={quiet} {...more} />,
   ).replace(/<style>.*?<\/style>/gs, '');
 
 beforeEach(() => {
@@ -48,7 +49,8 @@ it('keeps every setting reachable', () => {
     ['other', ['API key', 'Model', 'API address']],
     ['pc', ['Standalone', 'Linked to my PC']],
     ['pc', ['Your PC answers with'], linked],
-    ['voice', ['Language you speak', 'Male', 'Female', 'Speaking speed', 'Say “Ultron” to start']],
+    ['voice', ['Language you speak', 'Voice style', 'JARVIS (clean)', 'Ultron (metallic)', 'Offline neural voice', 'Male', 'Female', 'Speaking speed', 'Test voice', 'Say “Ultron” to start']],
+    ['neuralvoice', ['Kokoro', 'Download offline voice', 'Custom .onnx voice', 'Import custom .onnx voice folder']],
     ['voice', ['Voice engine', 'Emma'], linked],
     ['talk', ['Replies', 'Ultron calls you', 'Who made it']],
     ['talk', ['ADHD mode'], linked],
@@ -64,6 +66,7 @@ it('keeps every setting reachable', () => {
 it('goes back one page at a time', () => {
   expect(pageBefore('notes')).toBe('about');
   expect(pageBefore('gemma')).toBe('ai');
+  expect(pageBefore('neuralvoice')).toBe('voice');
   expect(pageBefore('look')).toBe('menu');
   expect(pageBefore('menu')).toBeNull();
 });

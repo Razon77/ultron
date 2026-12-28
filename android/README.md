@@ -8,8 +8,10 @@ The Ultron HUD on your phone. It runs in two modes and switches by itself:
   brain and tools, its Ultron voice, and the same chat history as the PC.
 - **Standalone**: away from the PC, the phone answers with free cloud keys (copied from
   your PC when you link, or added on the phone) or with Google's Gemma running on the
-  phone itself, and speaks with Android's voice. If one fails, the next one answers. Chats
-  are kept on the phone and added to the PC's history the next time it links.
+  phone itself, and speaks with the offline neural voice (Kokoro-82M British JARVIS or
+  deep metallic Ultron, or your own custom `.onnx` voice) or Android's built-in voice.
+  If one fails, the next one answers. Chats are kept on the phone and added to the PC's
+  history the next time it links.
 
 This is a test version: tested in an Android emulator, and run on real Xiaomi, Honor, Samsung, Motorola and Pixel phones. Download the APK from
 [Releases](https://github.com/codeWithNitish01/OpenUltron/releases), or see Build.

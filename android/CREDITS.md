@@ -29,3 +29,5 @@ SOFTWARE.
 
 The instant commands (`CommandPlugin.kt`, `frontend/src/lib/commands.ts`) are adapted from
 [Vikas Kashyap](https://github.com/vikas-kashyap97)'s Ultron phone app, contributed in #83.
+
+Offline neural voices (`NeuralVoiceEngine.kt`) run on [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) with the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) voice model (Apache License 2.0).

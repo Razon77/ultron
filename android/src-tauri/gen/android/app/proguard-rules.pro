@@ -21,3 +21,6 @@
 #-renamesourcefileattribute SourceFile
 # Gemma: its native code looks these classes up by name.
 -keep class com.google.ai.edge.litertlm.** { *; }
+
+# Sherpa-ONNX: its native JNI code looks these classes and config fields up by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

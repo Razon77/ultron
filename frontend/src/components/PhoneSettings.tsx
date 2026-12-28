@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
-import type { PhoneLink } from '../lib/phone';
+import { neuralSummary, voiceDelete, voiceGet, voiceImport, voiceImportDelete, voiceState, type NeuralVoiceState, type PhoneLink } from '../lib/phone';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import type { Settings } from '../pages/UltronPage';
@@ -13,8 +13,8 @@ import { UpdateRow, type UpdateState } from './PhoneUpdate';
  * Settings on the phone, laid out like Android's own: a short menu with the current value under
  * each name, every topic on its own page, and "About and help" last. The PC keeps its drawer.
  */
-export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes';
-const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', help: 'about', notes: 'about' };
+export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'neuralvoice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes';
+const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', neuralvoice: 'voice', help: 'about', notes: 'about' };
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
 
@@ -25,6 +25,7 @@ const TITLES: Record<SettingsPage, string> = {
   other: 'Another AI',
   pc: 'Your PC',
   voice: 'Voice and language',
+  neuralvoice: 'Offline neural voice',
   talk: 'Conversation',
   look: 'Look and theme',
   support: 'Support Ultron',
@@ -78,12 +79,28 @@ type Props = {
   supporter: License | null;
   onKey: (key: string) => Promise<boolean>;
   onSupport: () => void;
+  onTestVoice?: () => void;
   updates: UpdateState;
 };
+
+/** Offline neural voice download & custom .onnx status, polled while Settings is open. */
+function useNeuralVoice(): NeuralVoiceState | null {
+  const [voice, setVoice] = useState<NeuralVoiceState | null>(null);
+  useEffect(() => {
+    const look = () => void voiceState().then(setVoice);
+    look();
+    const id = setInterval(look, 1000);
+    return () => clearInterval(id);
+  }, []);
+  return voice;
+}
 
 export function PhoneSettings(p: Props) {
   const { page, onPage: go, settings: s, update, link } = p;
   const gemma = useGemma();
+  const neural = useNeuralVoice();
+  const [voiceNote, setVoiceNote] = useState('');
+  const [importing, setImporting] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -95,7 +112,19 @@ export function PhoneSettings(p: Props) {
   const version = p.updates.mine.split('-')[0];
   const found = p.updates.update?.version;
   const male = s.kokoroVoice[1] === 'm';
-  const voiceName = !p.linked || s.engine !== 'browser' ? (male ? 'Male' : 'Female') : 'Phone voice';
+  const neuralActive = !p.linked && ((s.phoneEngine === 'auto' && neural?.state === 'ready') || (s.phoneEngine === 'custom' && neural?.customReady));
+  const styleLabel = s.phoneStyle === 'ultron' ? 'Ultron' : 'JARVIS';
+  const voiceName = !p.linked
+    ? neuralActive
+      ? `${styleLabel} neural`
+      : male
+        ? 'Male'
+        : 'Female'
+    : s.engine !== 'browser'
+      ? male
+        ? 'Male'
+        : 'Female'
+      : 'Phone voice';
 
   return (
     <aside ref={body} className="jv-drawer ps" role="dialog" aria-modal="true" aria-labelledby="ps-title">
@@ -158,6 +187,19 @@ export function PhoneSettings(p: Props) {
                 {(Object.keys(LANGS) as Settings['lang'][]).map((l) => <option key={l} value={l}>{LANGS[l]}</option>)}
               </select>
             </label>
+            {!p.linked && (
+              <>
+                <Pick
+                  name="Voice style"
+                  now={s.phoneStyle}
+                  from={[['jarvis', 'JARVIS (clean)'], ['ultron', 'Ultron (metallic)']]}
+                  onPick={(v) => update({ phoneStyle: v })}
+                />
+                <Card>
+                  <Row name="Offline neural voice" now={neuralSummary(neural, s.phoneEngine)} onClick={() => (setVoiceNote(''), go('neuralvoice'))} />
+                </Card>
+              </>
+            )}
             {p.linked && (
               <label>
                 Voice engine
@@ -169,7 +211,16 @@ export function PhoneSettings(p: Props) {
               </label>
             )}
             {!p.linked ? (
-              <Pick name="Voice" now={male ? 'bm_george' : 'bf_emma'} from={[['bm_george', 'Male'], ['bf_emma', 'Female']]} onPick={(v) => update({ kokoroVoice: v })} />
+              neural?.state === 'ready' && s.phoneEngine === 'auto' ? (
+                <label>
+                  Neural voice
+                  <select value={s.kokoroVoice} onChange={(e) => update({ kokoroVoice: e.target.value })}>
+                    {p.pcVoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                </label>
+              ) : (
+                <Pick name="Voice" now={male ? 'bm_george' : 'bf_emma'} from={[['bm_george', 'Male'], ['bf_emma', 'Female']]} onPick={(v) => update({ kokoroVoice: v })} />
+              )
             ) : s.engine === 'browser' ? (
               <label>
                 Voice
@@ -190,10 +241,108 @@ export function PhoneSettings(p: Props) {
               <span>Speaking speed <output>{s.rate.toFixed(2)}×</output></span>
               <input type="range" min="0.7" max="1.5" step="0.05" value={s.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
             </label>
+            {!p.linked && p.onTestVoice && (
+              <button className="jv-reset jv-go" onClick={p.onTestVoice}>Test voice</button>
+            )}
             <Card>
               <Switch name="Say “Ultron” to start" now="Follow-ups within 30 seconds don’t need it" on={s.wakeWord} onFlip={(on) => update({ wakeWord: on })} />
             </Card>
           </>
+        )}
+
+        {page === 'neuralvoice' && (
+          <div className="pu ps-pu">
+            <p>
+              Runs Kokoro‑82M neural voices right on your phone—no Google voices, 100% offline. Includes George (British male, JARVIS style) and 9 more voices, plus the Ultron metallic filter.
+            </p>
+            {((neural?.state ?? 'none') === 'none' || neural?.state === 'failed') && (
+              <>
+                {neural?.state === 'failed' && !voiceNote && <p role="status">The download didn’t finish. Try again.</p>}
+                <button
+                  className="jv-reset jv-go"
+                  onClick={() => (setVoiceNote(''), void voiceGet().catch((e) => setVoiceNote(errorText(e))))}
+                >
+                  Download offline voice ({neural?.sizeMb || 148} MB)
+                </button>
+              </>
+            )}
+            {(neural?.state === 'loading' || neural?.state === 'waiting' || neural?.state === 'checking') && (
+              <>
+                <progress max={100} value={neural.state === 'checking' ? 100 : Math.min(100, Math.round(neural.done * 100))} aria-label="Offline neural voice download" />
+                <p role="status">
+                  {neural.state === 'checking'
+                    ? 'Verifying the voice files…'
+                    : neural.state === 'waiting'
+                      ? `Waiting for connection (${Math.min(100, Math.round(neural.done * 100))}%).`
+                      : `${Math.min(100, Math.round(neural.done * 100))}%. You can leave Ultron, it finishes in the background.`}
+                </p>
+              </>
+            )}
+            {neural?.state === 'ready' && (
+              <>
+                <Card>
+                  <Switch
+                    name="Use offline neural voice"
+                    now="Off: falls back to the phone’s built-in voice"
+                    on={s.phoneEngine !== 'phone'}
+                    onFlip={(on) => update({ phoneEngine: on ? (neural.customReady && s.phoneEngine === 'custom' ? 'custom' : 'auto') : 'phone' })}
+                  />
+                </Card>
+                {p.onTestVoice && <button className="jv-reset jv-go" onClick={p.onTestVoice}>Test voice</button>}
+              </>
+            )}
+            {neural && neural.state !== 'none' && neural.state !== 'checking' && (
+              <button className="jv-reset" onClick={() => void voiceDelete()}>
+                {neural.state === 'ready' ? `Remove voice pack (frees ${neural.sizeMb || 148} MB)` : 'Cancel download'}
+              </button>
+            )}
+
+            <h3>Custom .onnx voice</h3>
+            <p>
+              Bring your own Piper/VITS or Kokoro .onnx voice model. Pick a folder containing the .onnx file and tokens.txt (plus voices.bin or lexicon.txt if needed).
+            </p>
+            <button
+              className="jv-reset"
+              disabled={importing}
+              onClick={() => {
+                setVoiceNote('');
+                setImporting(true);
+                void voiceImport()
+                  .then((res) => {
+                    if (!res.cancelled) {
+                      update({ phoneEngine: 'custom' });
+                      setVoiceNote(`Loaded custom voice: ${res.name}`);
+                    }
+                  })
+                  .catch((e) => setVoiceNote(errorText(e)))
+                  .finally(() => setImporting(false));
+              }}
+            >
+              {importing ? 'Checking .onnx voice…' : neural?.customReady ? 'Replace custom .onnx voice' : 'Import custom .onnx voice folder'}
+            </button>
+            {neural?.customReady && (
+              <>
+                <Card>
+                  <Switch
+                    name={`Use custom voice (${neural.customName})`}
+                    now={`Loaded (${neural.customKind === 'kokoro' ? 'Kokoro' : 'Piper / VITS'} .onnx)`}
+                    on={s.phoneEngine === 'custom'}
+                    onFlip={(on) => update({ phoneEngine: on ? 'custom' : 'auto' })}
+                  />
+                </Card>
+                <button
+                  className="jv-reset"
+                  onClick={() => {
+                    if (s.phoneEngine === 'custom') update({ phoneEngine: 'auto' });
+                    void voiceImportDelete();
+                  }}
+                >
+                  Remove custom voice
+                </button>
+              </>
+            )}
+            <p role="alert">{voiceNote}</p>
+          </div>
         )}
 
         {page === 'talk' && (

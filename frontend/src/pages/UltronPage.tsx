@@ -3,7 +3,7 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
-import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, voiceSampleLine, voiceWarm, type Cam, type PhoneLink, type PhoneVoiceEngine, type PhoneVoiceStyle } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isHindi, replyIn, replyLanguage } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
@@ -69,6 +69,8 @@ type Accent = keyof typeof ACCENTS;
 const KOKORO_VOICES = [
   ['bm_george', 'George — British male'],
   ['bm_lewis', 'Lewis — British male'],
+  ['bm_daniel', 'Daniel — British male'],
+  ['bm_fable', 'Fable — British male'],
   ['bf_emma', 'Emma — British female'],
   ['bf_isabella', 'Isabella — British female'],
   ['am_adam', 'Adam — American male'],
@@ -87,6 +89,8 @@ export type Settings = {
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
+  phoneStyle: PhoneVoiceStyle; // phone standalone preset: 'jarvis' (British clean) or 'ultron' (deep metallic)
+  phoneEngine: PhoneVoiceEngine; // 'auto' (neural Kokoro when ready), 'custom' (.onnx), or 'phone' (Android TTS)
   rate: number;
   model: 'ultron-free' | 'qwen3.5:2b';
   replyStyle: 'short' | 'detailed';
@@ -108,6 +112,8 @@ const DEFAULTS: Settings = {
   engine: 'ultron',
   browserVoice: '',
   kokoroVoice: 'bm_george',
+  phoneStyle: 'jarvis',
+  phoneEngine: 'auto',
   rate: 1.05,
   model: 'ultron-free',
   replyStyle: 'short',
@@ -983,7 +989,14 @@ export function UltronPage() {
         // Hindi needs a Hindi voice: an English one mangles it
         const hindi = isHindi(text);
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
+        if (onPhone())
+          return void speakNative(text, hindi ? 'hi-IN' : s.lang, isMaleVoice(s.kokoroVoice), s.rate, {
+            voice: s.kokoroVoice,
+            style: s.phoneStyle,
+            engine: s.phoneEngine,
+          })
+            .catch(() => undefined)
+            .then(resolve);
         const u = new SpeechSynthesisUtterance(text);
         const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
@@ -1652,6 +1665,10 @@ export function UltronPage() {
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
+    if (onPhone()) {
+      const s = settingsRef.current;
+      voiceWarm(s.lang, s.kokoroVoice, s.phoneEngine);
+    }
     if (typeof speechSynthesis === 'undefined') return () => clearInterval(id); // Android WebView
     const loadVoices = () => setVoices(speechSynthesis.getVoices());
     loadVoices();
@@ -2407,6 +2424,15 @@ export function UltronPage() {
           supporter={supporter}
           onKey={addKey}
           onSupport={() => (setShowSettings(false), setSupport(true))}
+          onTestVoice={() => {
+            stopNative();
+            const s = settingsRef.current;
+            void speakNative(voiceSampleLine(s.phoneStyle, s.callMe), s.lang, isMaleVoice(s.kokoroVoice), s.rate, {
+              voice: s.kokoroVoice,
+              style: s.phoneStyle,
+              engine: s.phoneEngine,
+            }).catch(() => undefined);
+          }}
           updates={updates}
         />
       )}

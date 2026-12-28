@@ -164,18 +164,96 @@ export async function fetchHistory(limit = 30): Promise<HistoryEntry[]> {
 // Android's WebView has no Web Speech API, so the app's VoicePlugin (Kotlin)
 // uses the phone's own recognizer and text-to-speech.
 
+export type PhoneVoiceStyle = 'jarvis' | 'ultron';
+export type PhoneVoiceEngine = 'auto' | 'custom' | 'phone';
+export type NeuralVoiceState = {
+  state: 'none' | 'loading' | 'waiting' | 'checking' | 'ready' | 'failed';
+  done: number;
+  sizeMb: number;
+  customReady: boolean;
+  customName: string;
+  customKind: '' | 'kokoro' | 'vits';
+};
+export type ImportVoiceResult = { cancelled: boolean; name?: string; kind?: 'kokoro' | 'vits' };
+
+const NEURAL_NONE: NeuralVoiceState = {
+  state: 'none',
+  done: 0,
+  sizeMb: 148,
+  customReady: false,
+  customName: '',
+  customKind: '',
+};
+
 /** Listen for one sentence. Resolves '' on silence or no match. */
 export async function listenOnce(lang: string): Promise<string> {
   const r = await invoke<{ text?: string }>('plugin:ultronvoice|listen', { lang });
   return r?.text ?? '';
 }
 
-export async function speakNative(text: string, lang: string, male: boolean, rate: number): Promise<void> {
-  await invoke('plugin:ultronvoice|speak', { text, lang, male, rate });
+export async function speakNative(
+  text: string,
+  lang: string,
+  male: boolean,
+  rate: number,
+  opts?: { voice?: string; style?: PhoneVoiceStyle; engine?: PhoneVoiceEngine },
+): Promise<void> {
+  await invoke('plugin:ultronvoice|speak', {
+    text,
+    lang,
+    male,
+    rate,
+    voice: opts?.voice ?? 'bm_george',
+    style: opts?.style ?? 'jarvis',
+    engine: opts?.engine ?? 'auto',
+  });
 }
 
 export function stopNative(): void {
   void invoke('plugin:ultronvoice|stop').catch(() => undefined);
+}
+
+export async function voiceState(): Promise<NeuralVoiceState> {
+  try {
+    const r = await invoke<Partial<NeuralVoiceState>>('plugin:ultronvoice|voicestatus');
+    return { ...NEURAL_NONE, ...r };
+  } catch {
+    return NEURAL_NONE;
+  }
+}
+
+export async function voiceGet(): Promise<void> {
+  await invoke('plugin:ultronvoice|voiceget');
+}
+
+export async function voiceDelete(): Promise<void> {
+  await invoke('plugin:ultronvoice|voicedelete');
+}
+
+export function voiceWarm(lang: string, voice: string, engine: PhoneVoiceEngine): void {
+  void invoke('plugin:ultronvoice|voicewarm', { lang, voice, engine }).catch(() => undefined);
+}
+
+export async function voiceImport(): Promise<ImportVoiceResult> {
+  return invoke<ImportVoiceResult>('plugin:ultronvoice|voiceimport');
+}
+
+export async function voiceImportDelete(): Promise<void> {
+  await invoke('plugin:ultronvoice|voiceimportdelete');
+}
+
+export function voiceSampleLine(style: PhoneVoiceStyle, callMe: string): string {
+  const who = callMe.trim() || 'sir';
+  return style === 'ultron' ? `I am Ultron, ${who}. All systems are online.` : `Good evening, ${who}. All systems are online.`;
+}
+
+export function neuralSummary(v: NeuralVoiceState | null, engine: PhoneVoiceEngine): string {
+  if (engine === 'phone') return 'Off (using phone voice)';
+  if (engine === 'custom' && v?.customReady) return `Custom: ${v.customName}`;
+  if (v?.state === 'ready') return 'Ready · Offline (no Google voices)';
+  if (v?.state === 'checking') return 'Verifying download…';
+  if (v?.state === 'loading' || v?.state === 'waiting') return `Downloading (${Math.min(100, Math.round(v.done * 100))}%)`;
+  return `Download offline British voice (${v?.sizeMb || 148} MB)`;
 }
 
 /** The text of a QR code in the camera's picture, or ''. Only the middle square is read. */
