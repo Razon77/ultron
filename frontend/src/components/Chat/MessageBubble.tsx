@@ -183,6 +183,7 @@ export function MessageBubble({ message, isLive = false }: Props) {
             components={{
               ...autoDirComponents,
               pre: CodeBlockPre,
+              img: SafeImage,
             }}
           >
             {cleanContent}
@@ -203,5 +204,25 @@ export function MessageBubble({ message, isLive = false }: Props) {
         isResearch={message.isResearch}
       />
     </div>
+  );
+}
+
+/** A model's reply may carry an injected `![](https://evil/?d=...)`: only images from this app's own server
+ * load; a remote one becomes a link the user can choose to open, so nothing is fetched by itself. */
+function SafeImage({ src, alt }: { src?: string | Blob; alt?: string }) {
+  const url = typeof src === 'string' ? src : '';
+  if (/^(data:image\/|blob:|\/)/.test(url) && !url.startsWith('//')) return <img src={url} alt={alt ?? ''} />;
+  // A model can write an address the browser can't read (`https://`, `https://a:b/`): show the alt text only.
+  let host = '';
+  try {
+    host = /^https?:\/\//.test(url) ? new URL(url).hostname : '';
+  } catch {
+    host = '';
+  }
+  if (!host) return <span>{alt}</span>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      {alt || 'Image'} ({host})
+    </a>
   );
 }
