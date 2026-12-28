@@ -1,4 +1,7 @@
-"""Settings -> Desktop orb: the floating orb's look is kept on the PC for the desktop app."""
+"""Settings -> Desktop orb: the floating orb's look, kept on the PC.
+
+The desktop app reads it from there.
+"""
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -18,8 +21,21 @@ def _web(tmp_path, monkeypatch) -> TestClient:
 def test_defaults_then_saved_and_validated(tmp_path, monkeypatch):
     web = _web(tmp_path, monkeypatch)
     assert web.get("/v1/ultron/widget").json() == b.WIDGET_DEFAULTS
-    got = web.post("/v1/ultron/widget", json={"size": "large", "tint": "original", "idle_opacity": 60, "accent": "#3F8CFF"}).json()
-    assert (got["size"], got["tint"], got["idle_opacity"], got["accent"]) == ("large", "original", 60, "#3f8cff")
+    got = web.post(
+        "/v1/ultron/widget",
+        json={
+            "size": "large",
+            "tint": "original",
+            "idle_opacity": 60,
+            "accent": "#3F8CFF",
+        },
+    ).json()
+    assert (got["size"], got["tint"], got["idle_opacity"], got["accent"]) == (
+        "large",
+        "original",
+        60,
+        "#3f8cff",
+    )
     assert web.get("/v1/ultron/widget").json()["size"] == "large"
     assert web.post("/v1/ultron/widget", json={"size": "huge"}).status_code == 422
     assert web.post("/v1/ultron/widget", json={"accent": "red"}).status_code == 422
@@ -29,7 +45,9 @@ def test_defaults_then_saved_and_validated(tmp_path, monkeypatch):
 def test_a_broken_file_falls_back(tmp_path, monkeypatch):
     _web(tmp_path, monkeypatch)
     (tmp_path / "w").mkdir(parents=True)
-    (tmp_path / "w" / "widget.json").write_text('{"size": "huge", "label": 3}', encoding="utf-8")
+    (tmp_path / "w" / "widget.json").write_text(
+        '{"size": "huge", "label": 3}', encoding="utf-8"
+    )
     assert b.widget_style() == b.WIDGET_DEFAULTS
 
 

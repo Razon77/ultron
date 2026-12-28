@@ -3015,13 +3015,13 @@ class _Widget(BaseModel):
 
 
 @ultron_router.get("/v1/ultron/widget")
-def ultron_widget(request: Request) -> dict[str, Any]:
+def ultron_desktop_orb(request: Request) -> dict[str, Any]:
     _check(request)
     return widget_style()
 
 
 @ultron_router.post("/v1/ultron/widget")
-def ultron_set_widget(req: _Widget, request: Request) -> dict[str, Any]:
+def ultron_set_desktop_orb(req: _Widget, request: Request) -> dict[str, Any]:
     """Settings -> Desktop orb. The desktop app picks the change up within a second."""
     _check(request, json_body=True)
     data = widget_style()

@@ -50,13 +50,23 @@ def _file_url_path(url: str) -> str:
 
 def _editor_folder(app_dir: str) -> str:
     """The folder of the editor's last active window (VS Code family storage.json)."""
-    base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / app_dir / "User" / "globalStorage" / "storage.json"
+    base = (
+        Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+        / app_dir
+        / "User"
+        / "globalStorage"
+        / "storage.json"
+    )
     try:
         state = json.loads(base.read_text(encoding="utf-8")).get("windowsState", {})
     except (OSError, ValueError, AttributeError):
         return ""
     last = state.get("lastActiveWindow") or {}
-    url = last.get("folder") or (last.get("workspaceIdentifier") or {}).get("configURIPath") or ""
+    url = (
+        last.get("folder")
+        or (last.get("workspaceIdentifier") or {}).get("configURIPath")
+        or ""
+    )
     path = _file_url_path(url)
     return str(Path(path).parent) if path.endswith(".code-workspace") else path
 
@@ -100,7 +110,8 @@ def _explorer_folder(hwnd: int) -> str:
 def detect_folder() -> dict[str, str]:
     """The folder you're working in now: the editor or File Explorer window in front.
 
-    When neither is in front (you're looking at the HUD), the last one seen is kept, then
+    When neither is in front (you're looking at the HUD), the last one seen is
+    kept, then
     the most recently used editor folder."""
     hwnd, exe = _foreground()
     path, source = "", ""
@@ -125,8 +136,20 @@ def _git(path: Path) -> dict[str, Any] | None:
     out: dict[str, Any] = {"root": str(root)}
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        branch = subprocess.run(["git", "-C", str(root), "branch", "--show-current"], capture_output=True, text=True, timeout=3, creationflags=flags)
-        status = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], capture_output=True, text=True, timeout=4, creationflags=flags)
+        branch = subprocess.run(
+            ["git", "-C", str(root), "branch", "--show-current"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            creationflags=flags,
+        )
+        status = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            creationflags=flags,
+        )
         out["branch"] = branch.stdout.strip() or "(detached)"
         lines = [ln for ln in status.stdout.splitlines() if ln.strip()]
         out["changed"] = len(lines)
@@ -145,7 +168,10 @@ def project(path: str = "") -> dict[str, Any]:
         found = detect_folder()
         path, source = found["path"], found["source"] or "auto"
     if not path:
-        return {"error": "Open a folder in VS Code or File Explorer, or pick one in Settings."}
+        return {
+            "error": "Open a folder in VS Code or File Explorer, "
+            "or pick one in Settings."
+        }
     p = Path(os.path.expandvars(path)).expanduser()
     if not p.is_dir():
         return {"error": f"That folder isn't there: {path}"}
@@ -186,7 +212,9 @@ def machine() -> dict[str, Any]:
             heavy[name] = heavy.get(name, 0.0) + proc.info["memory_info"].rss / 2**30
         except (psutil.Error, AttributeError, TypeError):
             continue
-    disk = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\" if sys.platform == "win32" else "/")
+    disk = psutil.disk_usage(
+        os.environ.get("SystemDrive", "C:") + "\\" if sys.platform == "win32" else "/"
+    )
     net = psutil.net_io_counters()
     now = time.time()
     prev = _CACHE.get("net")
@@ -204,8 +232,15 @@ def machine() -> dict[str, Any]:
     except (AttributeError, OSError):
         pass
     return {
-        "top": [{"name": n, "gb": round(g, 1)} for n, g in sorted(heavy.items(), key=lambda x: -x[1])[:5]],
-        "disk": {"free_gb": round(disk.free / 2**30), "total_gb": round(disk.total / 2**30), "pct": disk.percent},
+        "top": [
+            {"name": n, "gb": round(g, 1)}
+            for n, g in sorted(heavy.items(), key=lambda x: -x[1])[:5]
+        ],
+        "disk": {
+            "free_gb": round(disk.free / 2**30),
+            "total_gb": round(disk.total / 2**30),
+            "pct": disk.percent,
+        },
         "battery": battery,
         "net_kbs": None if up is None else {"up": round(up), "down": round(down)},
     }
@@ -227,7 +262,12 @@ def calendar() -> dict[str, Any]:
 
             return {"events": assistant_tools.calendar_events("today", 1)}
         except Exception as exc:
-            return {"events": [], "error": "Connect Google Calendar in Data sources to see today here." if "credential" in str(exc).lower() or "token" in str(exc).lower() else str(exc)[:160]}
+            return {
+                "events": [],
+                "error": "Connect Google Calendar in Data sources to see today here."
+                if "credential" in str(exc).lower() or "token" in str(exc).lower()
+                else str(exc)[:160],
+            }
 
     return _cached("calendar", 300, make)
 

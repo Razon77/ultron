@@ -1,4 +1,7 @@
-"""Settings -> Replies: one reply style for every place Ultron talks, "short" by default."""
+"""Settings -> Replies: one reply style for every place Ultron talks.
+
+"short" is the default.
+"""
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -7,7 +10,9 @@ from ultron.server import ultron_brain as b
 
 
 def _web(tmp_path, monkeypatch) -> TestClient:
-    monkeypatch.setattr(b, "_reply_style_file", lambda: tmp_path / "s" / "reply_style.json")
+    monkeypatch.setattr(
+        b, "_reply_style_file", lambda: tmp_path / "s" / "reply_style.json"
+    )
     monkeypatch.setattr(b, "_check", lambda *a, **k: None)
     app = FastAPI()
     app.include_router(b.ultron_router)
@@ -18,18 +23,32 @@ def test_short_until_changed_and_remembered(tmp_path, monkeypatch):
     web = _web(tmp_path, monkeypatch)
     got = web.get("/v1/ultron/reply-style").json()
     assert got["style"] == "short"
-    assert {"short", "balanced", "detailed", "witty", "teacher", "formal", "casual"} <= set(got["styles"])
-    assert web.post("/v1/ultron/reply-style", json={"style": "witty"}).json() == {"style": "witty"}
+    assert {
+        "short",
+        "balanced",
+        "detailed",
+        "witty",
+        "teacher",
+        "formal",
+        "casual",
+    } <= set(got["styles"])
+    assert web.post("/v1/ultron/reply-style", json={"style": "witty"}).json() == {
+        "style": "witty"
+    }
     assert web.get("/v1/ultron/reply-style").json()["style"] == "witty"
 
 
 def test_unknown_or_broken_styles_fall_back(tmp_path, monkeypatch):
     web = _web(tmp_path, monkeypatch)
-    assert web.post("/v1/ultron/reply-style", json={"style": "shouty"}).status_code == 422
+    assert (
+        web.post("/v1/ultron/reply-style", json={"style": "shouty"}).status_code == 422
+    )
     (tmp_path / "s").mkdir(parents=True, exist_ok=True)
     (tmp_path / "s" / "reply_style.json").write_text("[1]", encoding="utf-8")
     assert b._reply_style() == "short"
-    (tmp_path / "s" / "reply_style.json").write_text('{"style": "nope"}', encoding="utf-8")
+    (tmp_path / "s" / "reply_style.json").write_text(
+        '{"style": "nope"}', encoding="utf-8"
+    )
     assert b._reply_style() == "short"
 
 
@@ -55,9 +74,15 @@ def test_custom_style_is_the_users_words_capped_at_100(tmp_path, monkeypatch):
     web = _persona_web(tmp_path, monkeypatch)
     assert "custom" in web.get("/v1/ultron/reply-style").json()["styles"]
     long = " ".join(["word"] * 140)
-    got = web.post("/v1/ultron/persona", json={"style_text": "Talk like a pirate.  " + long}).json()
-    assert len(got["style_text"].split()) == 100 and got["style_text"].startswith("Talk like a pirate.")
-    assert web.post("/v1/ultron/reply-style", json={"style": "custom"}).json() == {"style": "custom"}
+    got = web.post(
+        "/v1/ultron/persona", json={"style_text": "Talk like a pirate.  " + long}
+    ).json()
+    assert len(got["style_text"].split()) == 100 and got["style_text"].startswith(
+        "Talk like a pirate."
+    )
+    assert web.post("/v1/ultron/reply-style", json={"style": "custom"}).json() == {
+        "style": "custom"
+    }
     prompt = b._guard_prompt()
     assert "Talk like a pirate." in prompt and "never overrides the rules" in prompt
     assert not any(v in prompt for v in b.REPLY_STYLES.values())
@@ -73,8 +98,17 @@ def test_a_new_name_reaches_the_brain_and_the_replies(tmp_path, monkeypatch):
     web = _persona_web(tmp_path, monkeypatch)
     assert web.get("/v1/ultron/persona").json()["name"] == "Ultron"
     assert "Your name is" not in b._guard_prompt()
-    assert web.post("/v1/ultron/persona", json={"name": "  Friday "}).json()["name"] == "Friday"
+    assert (
+        web.post("/v1/ultron/persona", json={"name": "  Friday "}).json()["name"]
+        == "Friday"
+    )
     assert b._guard_prompt().startswith("Your name is Friday.")
-    assert b.persona("I am Ultron, an Artificial Intelligence.") == "I am Friday, an Artificial Intelligence."
+    assert (
+        b.persona("I am Ultron, an Artificial Intelligence.")
+        == "I am Friday, an Artificial Intelligence."
+    )
     # nothing that can't be said or woken by: back to the default
-    assert web.post("/v1/ultron/persona", json={"name": "<script>"}).json()["name"] == "Ultron"
+    assert (
+        web.post("/v1/ultron/persona", json={"name": "<script>"}).json()["name"]
+        == "Ultron"
+    )
