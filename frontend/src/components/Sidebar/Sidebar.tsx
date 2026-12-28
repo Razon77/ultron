@@ -227,17 +227,7 @@ export function Sidebar() {
                     if (!isActive) e.currentTarget.style.background = 'transparent';
                   }}
                 >
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full"
-                      style={{
-                        background: 'var(--color-accent)',
-                        
-                      }}
-                    />
-                  )}
-                  <item.icon size={16} aria-hidden style={isActive ? { color: 'var(--color-accent)' } : undefined} />
+                  <item.icon size={16} aria-hidden />
                   {item.label}
                 </NavLink>
               );

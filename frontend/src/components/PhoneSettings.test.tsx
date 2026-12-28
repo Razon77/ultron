@@ -12,7 +12,7 @@ const settings: Props['settings'] = {
   accent: 'ultron', ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma', rate: 1, model: 'ultron-free',
   replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', orb: 'neural',
   accentHex: '', palette: 'neutral', glass: 'liquid', glow: false, gradients: false, activeStyle: 'brutal', labels: 'sentence', brackets: false, grid: false,
-  ringsIdle: false, coreTone: 'deep', statusLine: 'problems',
+  ringsIdle: false, coreTone: 'deep', statusLine: 'problems', motion: 'system',
 };
 const quiet: Props['updates'] = { mine: '1.0.6', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
 const color = (label: string) => ({ label, c: '#f00' });

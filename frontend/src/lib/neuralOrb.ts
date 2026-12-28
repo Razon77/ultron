@@ -617,6 +617,9 @@ export class NeuralOrb {
     this.pass(this.blurProg, tmp, dst, dst.w, dst.h);
   }
 
+  private hueFor = '';
+  private hue = 0;
+
   /** Draw one frame into the canvas, which must be square and already sized in device pixels. */
   render(f: OrbFrame) {
     const gl = this.gl;
@@ -716,7 +719,8 @@ export class NeuralOrb {
     bind(0, acc, 'uA');
     bind(1, halfBlur, 'uM');
     bind(2, quarterBlur, 'uW');
-    const turn = hueAngle(f.accent) - ULTRON_RED_HUE;
+    if (f.accent !== this.hueFor) [this.hueFor, this.hue] = [f.accent, hueAngle(f.accent)]; // changes only with Settings
+    const turn = this.hue - ULTRON_RED_HUE;
     // any red accent (Ultron red, Crimson) keeps the native deep-red ramp: rotating red toward crimson turns it pink
     const isRed = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) < 0.6;
     this.set(cp, {

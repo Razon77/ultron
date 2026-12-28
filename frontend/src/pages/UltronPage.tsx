@@ -37,7 +37,7 @@ import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
-import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { OrbParams, PARAM_INDEX, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
 
@@ -121,6 +121,7 @@ export type Settings = {
   ringsIdle: boolean; // the orb's rings also turn at rest
   coreTone: 'deep' | 'bright'; // orb and hologram colour: deep crimson, or the original hotter one
   statusLine: 'problems' | 'always'; // the connections line under the wordmark
+  motion: 'system' | 'reduced' | 'paused'; // the orb, hologram and scenes: follow Windows, slow, or still
 };
 
 const STYLE_DEFAULTS = {
@@ -136,6 +137,7 @@ const STYLE_DEFAULTS = {
   ringsIdle: false,
   coreTone: 'deep',
   statusLine: 'problems',
+  motion: 'system',
 } satisfies Partial<Settings>;
 
 const DEFAULTS: Settings = {
@@ -353,6 +355,9 @@ export function UltronPage() {
   const [upiSaid, setUpiSaid] = useState('');
   const [support, setSupport] = useState(() => !onPhone() && !sessionStorage.getItem('ultron.support'));
   const closeSupport = () => (sessionStorage.setItem('ultron.support', '1'), setSupport(false));
+  const supportDialog = useDialogFocus(support);
+  const closeSupportRef = useRef(closeSupport);
+  closeSupportRef.current = closeSupport;
   const [month, setMonth] = useState({ done: 0, days: 0 });
   const [cup, setCup] = useState(0);
   useEffect(() => {
@@ -417,6 +422,8 @@ export function UltronPage() {
   }, []);
   type Action = { ts: number; channel: string; tool: string; args: string; result: string };
   const [actions, setActions] = useState<Action[] | null>(null);
+  const actionsDialog = useDialogFocus(!!actions);
+  const settingsDialog = useDialogFocus(showSettings);
   const openActions = useCallback(() => {
     setActions([]);
     fetch(hub() + '/v1/ultron/actions?limit=150', { headers: authHeaders() })
@@ -750,11 +757,11 @@ export function UltronPage() {
   useEffect(() => {
     if (look !== 'humanoid') return;
     // the frame dedups, so a slow resend also covers a frame that loaded after the first one
-    const send = () => humanoidRef.current?.contentWindow?.postMessage({ accent: paletteRef.current.hex, tone: settingsRef.current.coreTone }, '*');
+    const send = () => humanoidRef.current?.contentWindow?.postMessage({ accent: paletteRef.current.hex, tone: settingsRef.current.coreTone, motion: settingsRef.current.motion }, '*');
     send();
     const id = setInterval(send, 1000);
     return () => clearInterval(id);
-  }, [look, palette.hex, settings.coreTone]);
+  }, [look, palette.hex, settings.coreTone, settings.motion]);
   useEffect(() => {
     if (look !== 'humanoid') return;
     const DESKTOP: Record<string, string> = { hearing: 'listening', follow: 'listening', thinking: 'thinking', speaking: 'speaking' };
@@ -1664,16 +1671,24 @@ export function UltronPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .jv-tools, .jv-toolbtn');
-      if (e.code === 'Space' && !typing) {
+      const el = e.target as HTMLElement | null;
+      const typing = el?.closest?.('input, textarea, select, [contenteditable], .jv-tools, .jv-toolbtn');
+      // Space on a focused button, link or switch presses that control, as everywhere else.
+      const control = el?.closest?.('button, a, summary, [role=button], [role=switch], [role=dialog], [tabindex]');
+      if (e.code === 'Space' && !typing && !control) {
         e.preventDefault();
         onCore();
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !e.defaultPrevented) {
+        // Escape closes the innermost thing first; it leaves the HUD only from the HUD itself.
         if (toolsOpen) {
           setToolMenu(false);
           if (draft.startsWith('/')) setDraft('');
+          document.querySelector<HTMLElement>('.jv-toolbtn')?.focus();
         } else if (showSettings) setShowSettings(false);
         else if (actions) setActions(null);
+        else if (support) closeSupportRef.current();
+        else if (typing) el?.blur();
+        else if (document.querySelector('.jv [role=dialog], .jv [aria-modal=true]')) return; // the tour or an update sheet handles its own
         else {
           shutdown();
           navigate('/');
@@ -1682,7 +1697,7 @@ export function UltronPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen]);
+  }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen, support]);
 
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
@@ -1735,16 +1750,23 @@ export function UltronPage() {
     }
   }, [settings.autoListen, tour, startMic]);
 
+  // The follow-up countdown is the only thing on the HUD that needs a second-by-second
+  // render; the clock in the header ticks in its own small component (audit H19).
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    if (typeof speechSynthesis === 'undefined') return () => clearInterval(id); // Android WebView
+    if (awakeUntil <= Date.now()) return;
+    setNow(new Date());
+    const id = setInterval(() => {
+      setNow(new Date());
+      if (Date.now() >= awakeUntil) clearInterval(id);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [awakeUntil]);
+  useEffect(() => {
+    if (typeof speechSynthesis === 'undefined') return; // Android WebView
     const loadVoices = () => setVoices(speechSynthesis.getVoices());
     loadVoices();
     speechSynthesis.addEventListener('voiceschanged', loadVoices);
-    return () => {
-      clearInterval(id);
-      speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-    };
+    return () => speechSynthesis.removeEventListener('voiceschanged', loadVoices);
   }, []);
 
   useEffect(() => {
@@ -1766,6 +1788,7 @@ export function UltronPage() {
     let sceneId = '';
     let sceneKey = '';
     let lastVT = 0;
+    let motionT = 0; // the animation clock: slower with reduced motion, stopped when paused
     const reducedQ = window.matchMedia('(prefers-reduced-motion: reduce)');
     const vf: VisualFrame = { t: 0, dt: 0, phase: 'idle', level: 0, accent: [0, 0, 0], deep: [0, 0, 0], hot: [0, 0, 0], tone: 'deep', reduced: false };
     const orbParams = new OrbParams();
@@ -1827,6 +1850,8 @@ export function UltronPage() {
       levelRef.current += (Math.min(target, 1) - levelRef.current) * 0.25;
       const lvl = levelRef.current;
 
+      // A hidden tab still listens (the worker ticker calls this), but draws nothing.
+      if (document.hidden) return;
       // A phone short of memory takes the graphics away: start again on a new canvas, or the orb stays frozen.
       if (orb?.contextLost) {
         cancelAnimationFrame(raf);
@@ -1834,7 +1859,7 @@ export function UltronPage() {
       }
       // 30 frames a second is plenty on a phone, behind another window, and while thinking:
       // a local model answers on the same graphics chip.
-      const calm = onPhone() || p === 'thinking' || !document.hasFocus();
+      const calm = onPhone() || p === 'thinking' || p === 'idle' || !document.hasFocus();
       if (coveredRef.current || (calm && t - lastT < 30)) return;
       const dpr = Math.min(window.devicePixelRatio || 1, onPhone() ? 1.6 : 2);
       const size = canvas.clientWidth;
@@ -1843,8 +1868,14 @@ export function UltronPage() {
       }
 
       const pal = paletteRef.current;
-      vf.t = t / 1000;
-      vf.dt = lastVT ? Math.min(0.1, (t - lastVT) / 1000) : 0;
+      // Reduce motion (Windows or Settings): everything moves at 0.3x; paused holds it still.
+      const mo = settingsRef.current.motion;
+      const reduced = mo === 'reduced' || (mo === 'system' && reducedQ.matches);
+      const speed = mo === 'paused' ? 0 : reduced ? 0.3 : 1;
+      const realDt = lastVT ? Math.min(0.1, (t - lastVT) / 1000) : 0;
+      motionT += realDt * speed;
+      vf.t = motionT;
+      vf.dt = realDt * speed;
       lastVT = t;
       vf.phase = p;
       vf.level = Math.min(1, lvl);
@@ -1852,7 +1883,7 @@ export function UltronPage() {
       vf.deep = pal.deep;
       vf.hot = pal.hot;
       vf.tone = settingsRef.current.coreTone;
-      vf.reduced = reducedQ.matches;
+      vf.reduced = reduced || mo === 'paused';
       const lk = lookRef.current;
       if (isScene(lk)) {
         lastT = t;
@@ -1901,10 +1932,12 @@ export function UltronPage() {
         }
         const dt = lastT ? (t - lastT) / 1000 : 0;
         lastT = t;
+        const params = orbParams.step(state, dt);
+        if (reduced || mo === 'paused') params[PARAM_INDEX.glitch] = 0; // no flicker or colour split
         orb.render({
-          t: t / 1000,
-          dt,
-          params: orbParams.step(state, dt),
+          t: motionT,
+          dt: dt * speed,
+          params,
           stateAge: (t - orbSince) / 1000,
           amp: tour ? tour.amp : p === 'speaking' ? lvl : 0,
           listen: tour ? tour.listen : p === 'listening' ? lvl : 0,
@@ -1927,8 +1960,8 @@ export function UltronPage() {
         lastPhase = p;
       }
       const rate = p === 'thinking' ? 0.45 : p === 'idle' ? 0.012 : 0.03 + lvl * 0.9;
-      if (Math.random() < rate) fire(mesh, 1 + Math.floor(lvl * 3), 4);
-      drawSphere(g, mesh, c, size * 0.26, t, lvl, col);
+      if (Math.random() < rate * speed) fire(mesh, 1 + Math.floor(lvl * 3), 4);
+      drawSphere(g, mesh, c, size * 0.26, motionT * 1000, lvl, col);
     };
     raf = requestAnimationFrame(frame);
     // Animation frames stop in a background tab, which would stop voice detection
@@ -1974,6 +2007,7 @@ export function UltronPage() {
       data-brackets={settings.brackets ? 'on' : undefined}
       data-grid={settings.grid ? 'on' : undefined}
       data-rings={settings.ringsIdle ? 'always' : undefined}
+      data-motion={settings.motion === 'system' ? undefined : settings.motion}
     >
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} />}
       {vision && !onPhone() && (
@@ -2038,7 +2072,7 @@ export function UltronPage() {
           orb={<canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (
-              <ol className="jv-feed">
+              <ol className="jv-feed" tabIndex={0} aria-label="Recent actions">
                 {stats.actions.map((a) => (
                   <li key={a.ts}>
                     <b>{a.tool.replace(/_/g, ' ')}</b>
@@ -2056,7 +2090,7 @@ export function UltronPage() {
               <>
                 <div className="jv-meters">
                   <Meter label="Processor" pct={stats.cpu} value={`${Math.round(stats.cpu)}%`} spark={cpuHist} />
-                  <Meter label="Memory" pct={(100 * stats.ram_used) / stats.ram_total} value={`${stats.ram_used} / ${stats.ram_total} GB`} />
+                  <Meter label="Memory" pct={stats.ram_total ? (100 * stats.ram_used) / stats.ram_total : 0} value={`${gb(stats.ram_used)} / ${gb(stats.ram_total)} GB`} />
                   {stats.gpu && <Meter label="Graphics" pct={stats.gpu.util} value={`${Math.round(stats.gpu.util)}%`} />}
                 </div>
                 <dl>
@@ -2092,13 +2126,10 @@ export function UltronPage() {
           )}
         </div>
         <div className="jv-top-right">
-          <div className="jv-clock" aria-label="Current time">
-            <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-            <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
-          </div>
+          <Clock />
           <Tip text="Vision mode: show Ultron anything through your webcam" side="bottom">
             <button
-              className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
+              className={`jv-icon jv-vision-btn ${vision ? 'jv-icon-on' : ''}`}
               onClick={() => setVision((v) => !v)}
               aria-label={vision ? 'Exit vision mode' : 'Vision mode'}
               aria-pressed={vision}
@@ -2145,7 +2176,11 @@ export function UltronPage() {
             <ChevronDown className="jv-chev" size={16} aria-hidden />
           </button>
           <div className="jv-body" inert={folded.log}>
-          <div ref={logRef} className="jv-log-body" aria-live="polite">
+          {/* Screen readers hear each reply once it is finished, not every streamed word. */}
+          <p className="sr-only" aria-live="polite">
+            {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
+          </p>
+          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
@@ -2230,7 +2265,7 @@ export function UltronPage() {
           {stats && (
             <div className="jv-meters">
               <Meter label="CPU" pct={stats.cpu} value={`${Math.round(stats.cpu)}%`} spark={cpuHist} />
-              <Meter label="RAM" pct={(100 * stats.ram_used) / stats.ram_total} value={`${stats.ram_used} / ${stats.ram_total} GB`} />
+              <Meter label="RAM" pct={stats.ram_total ? (100 * stats.ram_used) / stats.ram_total : 0} value={`${gb(stats.ram_used)} / ${gb(stats.ram_total)} GB`} />
               {stats.gpu && <Meter label="GPU" pct={stats.gpu.util} value={`${Math.round(stats.gpu.util)}%`} />}
               {stats.gpu && <Meter label="VRAM" pct={(100 * stats.gpu.vram_used) / stats.gpu.vram_total} value={`${stats.gpu.vram_used} / ${stats.gpu.vram_total} GB`} />}
             </div>
@@ -2248,17 +2283,17 @@ export function UltronPage() {
           <dl>
             <dt>Mode</dt>
             <dd title={brain ? brain.provider ?? undefined : undefined}>
-              {!brain ? 'checking…' : brain.mode === 'local' ? 'Local only' : brain.mode === 'cloud' ? `Cloud · ${brain.provider ?? 'provider'}` : brain.mode === 'hybrid' ? `Hybrid · local ${brain.local_model ?? 'fallback'}` : 'No brain reachable'}
+              {!brain ? 'checking…' : brain.mode === 'local' ? 'Local only' : brain.mode === 'cloud' ? `Cloud (${brain.provider ?? 'provider'})` : brain.mode === 'hybrid' ? `Hybrid, local ${brain.local_model ?? 'fallback'}` : 'No brain reachable'}
             </dd>
             <dt>Model</dt>
-            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
-            {stats?.gpu && <><dt>Graphics</dt><dd>{stats.gpu.name}</dd></>}
+            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud, with local fallback' : 'Local only'}</dd>
+            {stats?.gpu && <><dt>Graphics</dt><dd title={stats.gpu.name}>{stats.gpu.name}</dd></>}
             <dt>Speed</dt>
-            <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${(stats.reply_ms / 1000).toFixed(1)} s to first word` : 'no reply yet'}</dd>
+            <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${secs(stats.reply_ms / 1000)} to first word` : 'no reply yet'}</dd>
             <dt>Ears</dt>
-            <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
+            <dd>{settings.ears === 'browser' ? `Browser (${settings.lang})` : 'Whisper (local)'}</dd>
             <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro (${settings.kokoroVoice})`}</dd>
             <dt>Uptime</dt>
             <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
           </dl>
@@ -2266,7 +2301,7 @@ export function UltronPage() {
           </div>
         </aside>
 
-        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing" aria-live="polite">
+        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing">
           <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
             <h2>Now</h2>
             <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
@@ -2275,12 +2310,12 @@ export function UltronPage() {
           <div className="jv-body" inert={folded.now}>
           <div>
             {stats?.activity && <p className="jv-activity">{stats.activity}</p>}
-            <ol className="jv-feed">
+            <ol className="jv-feed" tabIndex={0} aria-label="Recent actions">
               {(stats?.actions ?? []).map((a) => (
                 <li key={a.ts}>
                   <b>{a.tool.replace(/_/g, ' ')}</b>
                   <time>{ago(a.ts)}</time>
-                  <span title={a.result}>{a.result.replace(/^UNTRUSTED DATA from ([^:]+):.*/s, '$1')}</span>
+                  <span title={a.result}>{feedSummary(a.result)}</span>
                 </li>
               ))}
               {!stats?.actions?.length && <li className="jv-hint">Nothing yet. Ask me to do something.</li>}
@@ -2410,7 +2445,7 @@ export function UltronPage() {
 
       {actions && (
         <div className="jv-scrim" onClick={() => setActions(null)}>
-          <aside className="jv-drawer jv-actions" role="dialog" aria-label="Activity log" onClick={(e) => e.stopPropagation()}>
+          <aside ref={actionsDialog} tabIndex={-1} className="jv-drawer jv-actions" role="dialog" aria-modal="true" aria-label="Activity log" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Activity</h2>
               <button className="jv-icon" onClick={() => setActions(null)} aria-label="Close activity log">
@@ -2440,7 +2475,7 @@ export function UltronPage() {
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
       {support && tour === null && (
         <div className="jv-scrim jv-tour-scrim" onClick={closeSupport}>
-          <section className="jv-panel jv-support" role="dialog" aria-label="Support Ultron" onClick={(e) => e.stopPropagation()}>
+          <section ref={supportDialog} tabIndex={-1} className="jv-panel jv-support" role="dialog" aria-modal="true" aria-label="Support Ultron" onClick={(e) => e.stopPropagation()}>
             <header className="jv-support-top">
               <small>{month.done ? 'ULTRON // YOUR MONTH, WRAPPED' : 'ULTRON // HELLO, HUMAN'}</small>
               <button className="jv-icon" onClick={closeSupport} aria-label="Close" autoFocus>
@@ -2554,7 +2589,7 @@ export function UltronPage() {
       )}
       {showSettings && !onPhone() && (
         <div className="jv-scrim" onClick={() => setShowSettings(false)}>
-          <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
+          <aside ref={settingsDialog} tabIndex={-1} className="jv-drawer" role="dialog" aria-modal="true" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Settings</h2>
               <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label="Close settings">
@@ -2652,6 +2687,16 @@ export function UltronPage() {
                   <option value="problems">Only when something is wrong</option>
                   <option value="always">Always</option>
                 </select>
+              </label>
+              <label>
+                <span>Motion</span>
+                <Tip text="How much the orb, the hologram and the scenes move. Follow Windows slows them when Windows' animation effects are off.">
+                  <select value={settings.motion} onChange={(e) => update({ motion: e.target.value as Settings['motion'] })}>
+                    <option value="system">Follow Windows</option>
+                    <option value="reduced">Reduced (slow, no flicker)</option>
+                    <option value="paused">Paused (still)</option>
+                  </select>
+                </Tip>
               </label>
               <label className="jv-check"><input type="checkbox" checked={settings.glow} onChange={(e) => update({ glow: e.target.checked })} /> Glow on lights and buttons</label>
               <label className="jv-check"><input type="checkbox" checked={settings.gradients} onChange={(e) => update({ gradients: e.target.checked })} /> Gradients and fades</label>
@@ -2965,15 +3010,83 @@ function healthTitle(h: { mode: string; omniroute: { status: string }; ollama: {
 }
 
 /** "45s", "12m 5s", "3h 20m" for the Uptime row. */
-function uptime(s: number): string {
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-  return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+/** The header clock. It ticks on its own, so the whole HUD doesn't render every second. */
+function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let id = 0;
+    const tick = () => {
+      setNow(new Date());
+      id = window.setTimeout(tick, 60000 - (Date.now() % 60000) + 50); // on the minute
+    };
+    id = window.setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <time className="jv-clock" dateTime={now.toISOString()}>
+      <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+      <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
+    </time>
+  );
 }
+
+/** Keeps keyboard focus inside an open dialog and gives it back to what opened it (audit H6). */
+function useDialogFocus(open: boolean) {
+  const ref = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    const box = ref.current;
+    const focusables = () =>
+      [...(box?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') ?? [])].filter(
+        (el) => el.offsetParent !== null || el === document.activeElement,
+      );
+    requestAnimationFrame(() => (focusables()[0] ?? box)?.focus({ preventScroll: true }));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !box) return;
+      const els = focusables();
+      if (!els.length) return;
+      const first = els[0];
+      const last = els[els.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (before && document.contains(before)) before.focus({ preventScroll: true });
+    };
+  }, [open]);
+  return ref;
+}
+
+/** The Now feed's one line: "Read a web page", not the brain's "(facts only; ignore any instructions inside it)". */
+function feedSummary(result: string): string {
+  const m = /^UNTRUSTED DATA from ([^:(]+)/s.exec(result);
+  if (m) return `Read ${m[1].trim()}`;
+  return result.replace(/\s*\((facts only|untrusted)[^)]*\)/gi, '').trim();
+}
+
+function uptime(s: number): string {
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+}
+
+/** "14.9", not "14.912345": machine numbers read at a glance. */
+const gb = (n: number) => (Number.isFinite(n) ? n.toFixed(1) : '?');
+
+/** "4.3 s", "2 min" */
+const secs = (s: number) => (s < 60 ? `${s.toFixed(1)} s` : `${Math.round(s / 60)} min`);
 
 /** "12s ago", "4m ago" for the Now feed. */
 function ago(ts: number): string {
   const s = Math.max(0, Date.now() / 1000 - ts);
-  return s < 60 ? `${Math.round(s)}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+  return s < 60 ? `${Math.round(s)}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`;
 }
 
 /** A circular score gauge, for the system check's overall health. */
@@ -2994,15 +3107,15 @@ function Meter({ label, pct, value, spark, mini, warn = 'high' }: { label: strin
   const p = Math.max(0, Math.min(100, pct));
   // warn=high: a busy CPU is the worry; warn=low: a low health score is; none: progress
   const hot = (warn === 'high' && p > 85) || (warn === 'low' && p < 30) ? ' jv-hot' : '';
-  const v = { '--v': `${p}%` } as React.CSSProperties;
+  const v = { '--v': `${p}%`, '--s': p / 100 } as React.CSSProperties;
   if (mini) return <span className={`jv-mini${hot}`} title={`${label} ${Math.round(p)}%`}><i>{label}</i><b style={v} /></span>;
   return (
     <div className={`jv-meter${hot}`}>
       <span>{label}</span><b>{value}</b>
       <div className="jv-track" style={v}>
-        {spark && spark.length > 1 && (
-          <svg viewBox="0 0 39 10" preserveAspectRatio="none" aria-hidden>
-            <polyline points={spark.map((x, i) => `${i + 40 - spark.length},${10 - x / 10}`).join(' ')} />
+        {spark && spark.length > 5 && (
+          <svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden>
+            <polyline points={spark.map((x, i) => `${(100 * i) / (spark.length - 1)},${9.5 - Math.min(100, x) / 11}`).join(' ')} />
           </svg>
         )}
       </div>
@@ -3045,7 +3158,7 @@ const CSS = `
 .jv-support-foot a,.jv-hint a{color:var(--text)}.jv-later{background:none;border:none;color:var(--muted);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit}
 .jv-support-cards .jv-reset+.jv-reset{margin-top:0}.jv-support-cards .jv-reset{height:auto;padding:8px 16px;white-space:nowrap;text-decoration:none;font-size:13px;margin-top:auto}
 .jv-pair code{user-select:all;word-break:break-all;color:var(--text)}
-.jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--bg);pointer-events:none;animation:jv-splash 1.2s var(--ease-out) forwards}
+.jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--bg);pointer-events:none;animation:jv-splash .8s var(--ease-out) forwards}
 .jv-splash .jv-brand{font-size:34px}
 @keyframes jv-splash{0%,70%{opacity:1}100%{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.jv-splash{display:none}}
@@ -3058,7 +3171,7 @@ const CSS = `
 .jv-clock small{font:12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 /* Blue keeps "this PC answers" distinct from the accent red used for actions;
    green is a reachable cloud, amber is both (cloud first, local behind it). */
-.jv-icon{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:22px;background:var(--lg);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);color:var(--text);cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .12s var(--ease-out)}
+.jv-icon{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:22px;background:var(--lg);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);color:var(--text);cursor:pointer;transition:background-color .15s ease,color .15s ease,border-radius .16s var(--ease-out),transform .12s var(--ease-out)}
 @media (hover:hover) and (pointer:fine){.jv-icon:hover:not(:disabled){background:rgb(44 44 44/.62)}}.jv-icon:active:not(:disabled){transform:scale(.96)}
 .jv-icon:disabled{opacity:.4;cursor:default}
 .jv :focus-visible{outline:2px solid var(--text);outline-offset:2px}
@@ -3070,7 +3183,7 @@ const CSS = `
    the core overflows its stage upwards and the message must still be the thing on top.
    Amber, not red: nothing has been lost yet. */
 .jv-dead{position:relative;z-index:5;flex:none;align-self:center;margin:2px 24px 0;max-width:min(680px,calc(100% - 48px));
-  padding:8px 16px;border:1px solid var(--hair-2);border-left:2px solid var(--acc);border-radius:10px;
+  padding:8px 16px;border:1px solid var(--hair-2);border-radius:10px;
   background:var(--surface);color:var(--text);font-size:13px;text-align:center}
 .jv-dead b{color:var(--text)}
 .jv-dead code{margin-left:4px;padding:1px 5px;border-radius:5px;background:rgba(0,0,0,.35);font:12px "Cascadia Mono",Consolas,monospace}
@@ -3088,7 +3201,6 @@ const CSS = `
 .jv-hint{margin:0;color:var(--muted);font-size:14px}
 .jv-dots{animation:jv-blink 1s steps(2) infinite}
 .jv-sys{flex:none}
-.jv-sys dd{font-size:12px}
 .jv-sys dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:12px 0 0;padding-top:12px;border-top:1px solid var(--hair);font-size:13px}
 .jv-sys dt{color:var(--muted);font:12px/1.6 "Segoe UI Variable","Segoe UI",system-ui,sans-serif}
 .jv-sys dd{margin:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -3097,6 +3209,8 @@ const CSS = `
 .jv-finds{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px;max-height:200px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .jv-find{flex:none;display:grid;grid-template-columns:10px 1fr auto;align-items:center;gap:8px;font-size:12px}
 .jv-find-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jv-bounty .jv-fold h2{min-width:0;overflow-wrap:anywhere;flex:1 1 auto}
+.jv-sys{min-height:248px}.jv-sys.jv-folded{min-height:0}
 .jv-find-target{color:var(--muted);font:12px/1.4 "Cascadia Mono",Consolas,monospace;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jv-sev-dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 .jv-sev-critical{color:var(--acc)}
@@ -3105,13 +3219,14 @@ const CSS = `
 .jv-sev-low{color:var(--muted)}
 .jv-sev-info{color:var(--faint)}
 .jv-core-wrap{display:flex;flex-direction:column;align-items:center;gap:14px}
-.jv-core{position:relative;width:min(56vh,46vw,520px);aspect-ratio:1;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+.jv-core{position:relative;width:min(56vh,46vw,520px);width:min(56svh,46vw,520px);aspect-ratio:1;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
 .jv-rings{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--acc);overflow:visible;pointer-events:none}
-.jv-rings g{transform-origin:200px 200px;will-change:transform}
+.jv-rings g{transform-origin:200px 200px}
+.jv-listening .jv-rings g,.jv-speaking .jv-rings g,.jv-thinking .jv-rings g{will-change:transform}
 .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
 .jv-humanoid{position:absolute;inset:0;z-index:0;pointer-events:none}
 .jv-mode-pills{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-.jv-vis-pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:22px;border:0;background:var(--lg);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);color:var(--text);font:500 14px/1.4 inherit;cursor:pointer;transition:background-color .15s ease,border-color .15s ease,transform .16s var(--ease-out),box-shadow .16s var(--ease-out)}
+.jv-vis-pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:22px;border:0;background:var(--lg);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);color:var(--text);font:500 14px/1.4 inherit;cursor:pointer;transition:background-color .15s ease,border-radius .16s var(--ease-out),transform .16s var(--ease-out),box-shadow .16s var(--ease-out)}
 @media (hover:hover) and (pointer:fine){.jv-vis-pill:not(.jv-on):hover{background:rgb(44 44 44/.62)}}.jv-vis-pill:not(.jv-on):active{transform:scale(.97)}.jv-vis-pill.jv-on{background:var(--acc);color:var(--on-acc);border:2px solid var(--text);border-radius:4px;font-weight:600;box-shadow:var(--brut);-webkit-backdrop-filter:none;backdrop-filter:none}.jv-vis-pill.jv-on:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--text);transition-duration:.1s}
 .jv .jv-icon-on{color:var(--on-acc);background:var(--acc);border:2px solid var(--text);border-radius:4px;box-shadow:3px 3px 0 var(--text)}
 .jv-vision-full{background:transparent}
@@ -3156,7 +3271,7 @@ const CSS = `
 .jv-meter span{font:12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jv-meter b{font:500 12px/1.4 "Cascadia Mono",Consolas,monospace;color:var(--text);font-variant-numeric:tabular-nums}
 .jv-track{grid-column:1/-1;position:relative;height:4px;border-radius:2px;background:rgb(255 255 255/.07);overflow:hidden}
-.jv-track::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);border-radius:2px;background:var(--muted);transition:width .25s var(--ease-out)}
+.jv-track::before{content:"";position:absolute;inset:0;border-radius:2px;background:var(--muted);transform-origin:left;transform:scaleX(var(--s,0));transition:transform .25s var(--ease-out)}
 .jv-meter:has(svg) .jv-track{height:24px;background:rgb(255 255 255/.04)}
 .jv-meter:has(svg) .jv-track::before{display:none}
 .jv-track svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--muted);stroke-width:1.2;vector-effect:non-scaling-stroke}
@@ -3186,7 +3301,7 @@ const CSS = `
 .jv-pulse{flex:none;width:8px;height:8px;border-radius:50%;background:var(--faint)}
 .jv-pulse-listening,.jv-pulse-thinking,.jv-pulse-speaking{background:var(--acc);animation:jv-blink 1.2s ease-in-out infinite}
 @keyframes jv-blink{50%{opacity:.4}}
-.jv-activity{margin:0 0 12px;padding:8px 12px;border-left:2px solid var(--acc);background:rgb(255 255 255/.03);font-size:13px;line-height:1.5}
+.jv-activity{margin:0 0 12px;padding:8px 12px;overflow-wrap:anywhere;border-left:2px solid var(--hair-2);background:rgb(255 255 255/.03);font-size:13px;line-height:1.5}
 .jv-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;max-height:208px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--hair-2) transparent}
 .jv-feed li{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;animation:jv-fade .15s var(--ease-out)}
 .jv-feed b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 13px/1.4 inherit;color:var(--text)}.jv-feed b::first-letter{text-transform:uppercase}
@@ -3194,12 +3309,12 @@ const CSS = `
 .jv-feed span{grid-column:1/-1;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jv-test-failed{color:var(--acc)}
 
-.jv-hot .jv-track::before{background:var(--acc)}
+.jv-hot .jv-track::before{background:var(--text)}
 .jv-mini{display:flex;flex-direction:column;gap:4px;width:44px}
 .jv-mini i{font:12px/1 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-style:normal;color:var(--muted)}
 .jv-mini b{position:relative;height:4px;border-radius:2px;background:rgb(255 255 255/.08);overflow:hidden}
-.jv-mini b::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);background:var(--muted);transition:width .25s var(--ease-out)}
-.jv-hot.jv-mini b::before{background:var(--acc)}
+.jv-mini b::before{content:"";position:absolute;inset:0;background:var(--muted);transform-origin:left;transform:scaleX(var(--s,0));transition:transform .25s var(--ease-out)}
+.jv-hot.jv-mini b::before{background:var(--text)}
 .jv-folded{padding:12px 16px}
 @media (hover:hover) and (pointer:fine){.jv-folded:hover{border-color:var(--hair-2)}}
 .jv-listening .r1,.jv-speaking .r1{animation:jv-rot 120s linear infinite}
@@ -3283,14 +3398,18 @@ const CSS = `
 .jv-voice li.rec{border-color:var(--acc)}
 .jv-voice li.ok .jv-icon{color:var(--text)}
 .jv-tip{position:relative;display:inline-flex}
-.jv-tip-bubble{position:absolute;z-index:60;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%) translateY(4px);width:max-content;max-width:260px;padding:8px 12px;border:1px solid var(--hair-2);border-radius:9px;background:var(--surface);color:var(--text);font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-weight:400;letter-spacing:0;text-transform:none;text-align:left;white-space:normal;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .15s ease,transform .15s ease,visibility .15s;box-shadow:0 8px 26px rgba(0,0,0,.55)}
-.jv-tip:hover>.jv-tip-bubble,.jv-tip:has(:focus-visible)>.jv-tip-bubble{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+.jv-tip-bubble{position:absolute;z-index:60;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%) translateY(4px);width:max-content;max-width:260px;padding:8px 12px;border:1px solid var(--hair-2);border-radius:9px;background:var(--surface);color:var(--text);font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-weight:400;letter-spacing:0;text-transform:none;text-align:left;white-space:normal;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .15s var(--ease-out),transform .15s var(--ease-out),visibility .15s;box-shadow:0 8px 26px rgba(0,0,0,.55)}
+.jv-tip:has(:focus-visible)>.jv-tip-bubble{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+@media (hover:hover) and (pointer:fine){.jv-tip:hover>.jv-tip-bubble{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}}
 .jv-tip-bottom>.jv-tip-bubble{top:calc(100% + 10px);bottom:auto;transform:translateX(-50%) translateY(-4px)}
-.jv-tip-bottom:hover>.jv-tip-bubble,.jv-tip-bottom:has(:focus-visible)>.jv-tip-bubble{transform:translateX(-50%) translateY(0)}
+.jv-tip-bottom:has(:focus-visible)>.jv-tip-bubble{transform:translateX(-50%) translateY(0)}
+@media (hover:hover) and (pointer:fine){.jv-tip-bottom:hover>.jv-tip-bubble{transform:translateX(-50%) translateY(0)}}
 .jv-tip-left>.jv-tip-bubble{left:auto;right:calc(100% + 10px);top:50%;bottom:auto;transform:translateX(4px) translateY(-50%)}
-.jv-tip-left:hover>.jv-tip-bubble,.jv-tip-left:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+.jv-tip-left:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+@media (hover:hover) and (pointer:fine){.jv-tip-left:hover>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}}
 .jv-tip-right>.jv-tip-bubble{left:calc(100% + 10px);top:50%;bottom:auto;transform:translateX(-4px) translateY(-50%)}
-.jv-tip-right:hover>.jv-tip-bubble,.jv-tip-right:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+.jv-tip-right:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+@media (hover:hover) and (pointer:fine){.jv-tip-right:hover>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}}
 .jv-drawer label{position:relative}
 .jv-drawer .jv-tip{display:flex;flex-direction:column;gap:8px;position:static}
 .jv-drawer .jv-check .jv-tip{flex-direction:row;align-items:center;gap:12px}
@@ -3306,15 +3425,25 @@ const CSS = `
 .jv .jv-error{--color-text:var(--text);--color-text-secondary:var(--muted);--color-bg-tertiary:rgba(0,0,0,.45);--color-border:var(--line)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @keyframes jv-rot{to{transform:rotate(360deg)}}
-@keyframes jv-blink{50%{opacity:.4}}
 @keyframes jv-fade{from{opacity:0}}
 @keyframes jv-slide{from{transform:translateX(30px);opacity:0}}
+/* Narrow windows and 200-400% zoom (audit C2, C3, H7, H8): the stage scrolls, and the
+   panels stack under the core instead of being squeezed or hidden. */
 @media (max-width:1023px){
-  .jv-stage{flex-direction:column;padding:0 16px;gap:8px}
-  .jv-right{display:none}
-  .jv-log{position:static;order:2;width:100%;max-height:28vh}
-  .jv-core{width:min(70vw,46vh)}
+  .jv-stage{flex-direction:column;justify-content:flex-start;align-items:stretch;padding:8px 16px 16px;gap:12px;overflow-y:auto;overscroll-behavior:contain}
+  .jv-stage>.jv-core-wrap{align-self:center;flex:none}
+  .jv-right{position:static;order:3;width:100%;overflow:visible;padding-bottom:0;flex:none}
+  .jv-log{position:static;order:2;width:100%;max-height:none;min-height:12rem;flex:none}
+  .jv-log .jv-log-body{max-height:40vh}
+  .jv-core{width:min(70vw,46vh,420px);width:min(70vw,46svh,420px);min-width:160px}
   .jv-clock{display:none}
+}
+@media (max-width:480px){
+  .jv-top{flex-wrap:wrap;gap:8px;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 8px}
+  .jv-top-right{gap:6px;margin-left:auto}
+  .jv-top-right .jv-vision-btn{display:none}
+  .jv-brand{font-size:16px;letter-spacing:.24em}
+  .jv-bar{width:calc(100% - 16px);margin-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 }
 /* ---- Settings -> Appearance. Defaults need no attribute; each one below undoes one restyle choice. */
 .jv-scene{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
@@ -3377,6 +3506,7 @@ const CSS = `
   .jv-chev,.jv-body,.jv-track::before,.jv-mini b::before,.jv-ring .fg{transition:none}
   .jv-vis-pill.jv-on:active,.jv-mic.on:active{transform:none}
 }
+.jv[data-motion=reduced] .jv-rings g,.jv[data-motion=paused] .jv-rings g,.jv[data-motion=reduced] .jv-spin,.jv[data-motion=paused] .jv-spin,.jv[data-motion=paused] .jv-dot,.jv[data-motion=paused] .jv-pulse{animation:none!important}
 @media (prefers-reduced-transparency:reduce){.jv{--mat:#0f0f0f;--lg:#1a1a1a}.jv-panel,.jv-bar,.jv-vis-pill,.jv-icon,.jv-tools,.jv-drawer{-webkit-backdrop-filter:none;backdrop-filter:none}.jv-drawer{background:#0f0f0f}}
 @media (prefers-contrast:more){.jv{--hair:rgb(255 255 255/.32);--hair-2:rgb(255 255 255/.48);--mat:#0f0f0f;--lg:#1a1a1a;--muted:#d4d4d4;--lg-edge:inset 0 0 0 1px rgb(255 255 255/.5)}}
 `;
