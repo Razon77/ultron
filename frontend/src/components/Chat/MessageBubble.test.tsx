@@ -74,6 +74,15 @@ describe('MessageBubble images', () => {
     expect(html).toContain('src="/v1/files/chart.png"');
   });
 
+  it('shows only the alt text for an address that cannot be read, without crashing', () => {
+    for (const src of ['https://', 'https://a:b/']) {
+      const html = reply(`![broken](${src})`);
+      expect(html).not.toContain('<img');
+      expect(html).not.toContain('<a ');
+      expect(html).toContain('broken');
+    }
+  });
+
   it('treats a protocol-relative URL as remote', () => {
     expect(reply('![x](//evil.example/a.png)')).not.toContain('<img');
   });

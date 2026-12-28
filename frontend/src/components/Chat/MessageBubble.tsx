@@ -211,10 +211,17 @@ export function MessageBubble({ message, isLive = false }: Props) {
 function SafeImage({ src, alt }: { src?: string | Blob; alt?: string }) {
   const url = typeof src === 'string' ? src : '';
   if (/^(data:image\/|blob:|\/)/.test(url) && !url.startsWith('//')) return <img src={url} alt={alt ?? ''} />;
-  if (!/^https?:\/\//.test(url)) return <span>{alt}</span>;
+  // A model can write an address the browser can't read (`https://`, `https://a:b/`): show the alt text only.
+  let host = '';
+  try {
+    host = /^https?:\/\//.test(url) ? new URL(url).hostname : '';
+  } catch {
+    host = '';
+  }
+  if (!host) return <span>{alt}</span>;
   return (
     <a href={url} target="_blank" rel="noopener noreferrer">
-      {alt || 'Image'} ({new URL(url).hostname})
+      {alt || 'Image'} ({host})
     </a>
   );
 }
