@@ -120,7 +120,7 @@ def test_an_empty_answer_with_no_local_model_says_so(direct_nvidia, monkeypatch)
     )
 
     def local_down(messages):
-        raise httpx.ConnectError("refused")
+        raise b._local_off()  # what the real one raises when Ollama is off
         yield  # a generator, like the real one
 
     monkeypatch.setattr(b, "_local_stream", local_down)
