@@ -288,6 +288,7 @@ class AgentExecutor:
 
         tick_start = time.time()
         run_id = uuid.uuid4().hex
+        tick_t0 = time.perf_counter()
         result = None
         error_info = None
 
@@ -303,7 +304,7 @@ class AgentExecutor:
                 self._bus.unsubscribe(EventType.TOOL_CALL_START, _on_tool_start)
                 self._bus.unsubscribe(EventType.TOOL_CALL_END, _on_tool_end)
 
-            tick_duration = time.time() - tick_start
+            tick_duration = time.perf_counter() - tick_t0
             self._finalize_tick(agent_id, result, error_info, tick_duration)
 
             if self._trace_store:
