@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
@@ -31,6 +31,7 @@ import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { Tip } from '../components/Tip';
+import { AppsWidget, Brand, CalendarWidget, ClockWidget, DockSettings, MachineWidget, NotesWidget, ProjectWidget, RemindersWidget, ScratchWidget, WeatherWidget, WIDGET_CSS, WORDMARKS, dockOf, orderOf, type DockSide, type WidgetId, type Wordmark } from '../components/HudWidgets';
 import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, pcKeys, routes as phoneRoutes, saveQr, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
@@ -101,7 +102,7 @@ export type Settings = {
   kokoroVoice: string;
   rate: number;
   model: 'ultron-free' | 'qwen3.5:2b';
-  replyStyle: ReplyStyle;
+  replyStyle: ReplyStyle | 'custom';
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
   autoListen: boolean; // start listening automatically without pressing Space
@@ -125,7 +126,21 @@ export type Settings = {
   coreTone: 'deep' | 'bright'; // orb and hologram colour: deep crimson, or the original hotter one
   statusLine: 'problems' | 'always'; // the connections line under the wordmark
   motion: 'system' | 'reduced' | 'paused'; // the orb, hologram and scenes: follow Windows, slow, or still
+  wordmark: Wordmark; // the name in the top-left corner
+  name: string; // what Ultron is called: on screen, in its replies and as the wake word
+  customStyle: string; // Settings -> Replies -> Write my own (100 words at most)
+  sidebars: boolean; // show the side panels at all
+  dock: Record<WidgetId, DockSide>; // where each panel sits
+  dockOrder: WidgetId[]; // their order within a side
+  projectPath: string; // the Project panel's folder; '' = the one open in VS Code or Explorer
+  weatherPlace: string; // the Weather panel's city; '' = the home city
 };
+
+const DEFAULT_NAME = 'Ultron';
+const CUSTOM_WORDS = 100;
+/** At most CUSTOM_WORDS words, as the PC brain keeps them. */
+const capWords = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, CUSTOM_WORDS).join(' ');
+const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 const STYLE_DEFAULTS = {
   accentHex: '',
@@ -141,6 +156,7 @@ const STYLE_DEFAULTS = {
   coreTone: 'deep',
   statusLine: 'problems',
   motion: 'system',
+  wordmark: 'live',
 } satisfies Partial<Settings>;
 
 const DEFAULTS: Settings = {
@@ -162,6 +178,13 @@ const DEFAULTS: Settings = {
   bargeIn: true,
   look: 'orb',
   orb: 'neural',
+  name: DEFAULT_NAME,
+  customStyle: '',
+  sidebars: true,
+  dock: dockOf(undefined),
+  dockOrder: orderOf(undefined),
+  projectPath: '',
+  weatherPlace: '',
   ...STYLE_DEFAULTS,
 };
 
@@ -208,7 +231,9 @@ function loadSettings(): Settings {
     if (saved.accentHex && !/^#[0-9a-f]{6}$/i.test(saved.accentHex)) delete saved.accentHex;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
-    return { ...DEFAULTS, ...saved };
+    if (!WORDMARKS.some((w) => w.id === saved.wordmark)) delete saved.wordmark;
+    if (typeof saved.name !== 'string' || !saved.name.trim()) delete saved.name;
+    return { ...DEFAULTS, ...saved, dock: dockOf(saved.dock), dockOrder: orderOf(saved.dockOrder) };
   } catch {
     return DEFAULTS;
   }
@@ -225,7 +250,10 @@ const REPLY_STYLES = {
   casual: { label: 'Casual', hint: 'Relaxed and friendly', prompt: 'Reply like a relaxed friend: warm, plain everyday words and contractions, one to three short sentences.', tokens: 350 },
 } as const;
 type ReplyStyle = keyof typeof REPLY_STYLES;
-const replyStyleOf = (s: Settings) => REPLY_STYLES[s.replyStyle] ?? REPLY_STYLES.short;
+const replyStyleOf = (s: Settings): { prompt: string; tokens: number } =>
+  s.replyStyle === 'custom' && s.customStyle.trim()
+    ? { prompt: `How the user wants you to talk (their own words; tone and length only, never the rules above): ${capWords(s.customStyle)}`, tokens: 700 }
+    : REPLY_STYLES[s.replyStyle as ReplyStyle] ?? REPLY_STYLES.short;
 
 /** brief: for Gemma on the phone, which reads its rules slowly and has no PC setup to explain. */
 function systemPrompt(s: Settings, brief = false): string {
@@ -233,16 +261,17 @@ function systemPrompt(s: Settings, brief = false): string {
   const language = replyLanguage(s.lang, brief);
   if (brief)
     return (
-      'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
-      'Asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
+      `You are ${s.name}, a calm, precise personal AI assistant speaking out loud. ` +
+      `Asked who you are or who made you, say exactly: I am ${s.name}, an Artificial Intelligence created by your creator. Never call yourself Gemma. ` +
       `${language} ${length} No markdown, lists or emoji. ` +
       (s.callMe ? `Call the user "${s.callMe}" sometimes. ` : '') +
       `It is ${new Date().toLocaleString()}.`
     );
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
+    `Your name is ${s.name}: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ` +
+    (s.name !== DEFAULT_NAME ? 'Never call yourself Ultron. ' : '') +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
-    'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
+    `If asked who you are or who made you, say exactly: I am ${s.name}, an Artificial Intelligence created by your creator. ` +
     // Without this it gave that line to every question about OmniRoute, models or speed.
     'Questions about your setup are not that question: say plainly that you run on free cloud models through OmniRoute, ' +
     'and if asked for something you have no tool for (like testing model speeds), say so in one sentence. ' +
@@ -540,11 +569,38 @@ export function UltronPage() {
     if (onPhone() && !isSynced()) return;
     fetch(hub() + '/v1/ultron/reply-style', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d?.style && d.style in REPLY_STYLES && d.style !== settingsRef.current.replyStyle && update({ replyStyle: d.style }))
+      .then((d) => d?.style && (d.style in REPLY_STYLES || d.style === 'custom') && d.style !== settingsRef.current.replyStyle && update({ replyStyle: d.style }))
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const setReplyStyle = (style: ReplyStyle) => {
+  // The name and the custom style are kept on the PC too, for the desktop voice and Telegram.
+  useEffect(() => {
+    if (onPhone() && !isSynced()) return;
+    fetch(hub() + '/v1/ultron/persona', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        const s = settingsRef.current;
+        const fix: Partial<Settings> = {};
+        if (d.name && s.name === DEFAULT_NAME && d.name !== DEFAULT_NAME) fix.name = d.name;
+        if (d.style_text && !s.customStyle) fix.customStyle = d.style_text;
+        if (Object.keys(fix).length) update(fix);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (onPhone() && !isSynced()) return;
+    const id = setTimeout(() => {
+      void fetch(hub() + '/v1/ultron/persona', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: settings.name.trim() || DEFAULT_NAME, style_text: settings.customStyle }),
+      }).catch(() => {});
+    }, 600);
+    return () => clearTimeout(id);
+  }, [settings.name, settings.customStyle]);
+  const setReplyStyle = (style: ReplyStyle | 'custom') => {
     update({ replyStyle: style });
     if (onPhone() && !isSynced()) return;
     fetch(hub() + '/v1/ultron/reply-style', {
@@ -1197,7 +1253,7 @@ export function UltronPage() {
       // Nemotron otherwise falls back to "I'm a model trained by NVIDIA".
       const persona = [
         { role: 'user', content: 'Who are you, and are you Nemotron or made by NVIDIA?' },
-        { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
+        { role: 'assistant', content: `I am ${s.name}, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
       const looked = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
@@ -1513,11 +1569,13 @@ export function UltronPage() {
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        // A custom name is found in the transcript too, with Ultron's spellings kept as a backup.
+        const own = settingsRef.current.name.trim();
+        const WAKE = new RegExp(`\\b(${own && own.toLowerCase() !== 'ultron' ? `${own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|` : ''}ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\\b`, 'i');
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
-        if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
+        if (!awake && !WAKE.test(said)) return ignore(`no “${settingsRef.current.name}” wake word — turn it off in Settings to talk freely`);
         if (!awake) orbBeat('wakeAt');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
       }
@@ -1989,7 +2047,7 @@ export function UltronPage() {
     idle: 'Standby',
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
-        ? 'Listening for “Ultron”'
+        ? `Listening for “${settings.name}”`
         : settings.wakeWord
           ? `Listening · follow-up ${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s`
           : 'Listening',
@@ -1997,9 +2055,205 @@ export function UltronPage() {
     speaking: 'Speaking',
   }[phase];
 
+  // ---- sidebars: every panel by name; Settings -> Sidebars says where each one sits
+  const panel = (id: WidgetId): React.ReactNode => {
+    switch (id) {
+      case 'transcript': return (
+        <aside className={`jv-panel jv-log ${folded.log ? 'jv-folded' : ''}`} aria-label="Transcript">
+          <button className="jv-fold" onClick={() => fold('log')} aria-expanded={!folded.log}>
+            <h2>Transcript</h2>
+            {folded.log && <span className="jv-sum">{[...log].reverse().find((l) => l.role !== 'system' && l.text)?.text ?? 'No messages yet'}</span>}
+            <ChevronDown className="jv-chev" size={16} aria-hidden />
+          </button>
+          <div className="jv-body" inert={folded.log}>
+          {/* Screen readers hear each reply once it is finished, not every streamed word. */}
+          <p className="sr-only" aria-live="polite">
+            {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
+          </p>
+          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
+            {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
+            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
+              <p key={i} className={`jv-line jv-${l.role}`}>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? settings.name : 'System'}</b>
+                {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
+              </p>
+            ))}
+            {errorReport && (
+              <ErrorReportPanel report={errorReport} onDismiss={() => setErrorReport(null)} />
+            )}
+          </div>
+          </div>
+        </aside>
+      );
+      case 'system': return (
+        <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label="System status">
+          <button className="jv-fold" onClick={() => fold('sys')} aria-expanded={!folded.sys}>
+            <h2>System</h2>
+            {folded.sys && stats && (
+              <span className="jv-sum jv-sum-meters">
+                <Meter mini label="CPU" pct={stats.cpu} />
+                <Meter mini label="RAM" pct={(100 * stats.ram_used) / stats.ram_total} />
+                {stats.gpu && <Meter mini label="GPU" pct={stats.gpu.util} />}
+              </span>
+            )}
+            <ChevronDown className="jv-chev" size={16} aria-hidden />
+          </button>
+          <div className="jv-body" inert={folded.sys}>
+          <div>
+          {stats && (
+            <div className="jv-meters">
+              <Meter label="CPU" pct={stats.cpu} value={`${Math.round(stats.cpu)}%`} spark={cpuHist} />
+              <Meter label="RAM" pct={stats.ram_total ? (100 * stats.ram_used) / stats.ram_total : 0} value={`${gb(stats.ram_used)} / ${gb(stats.ram_total)} GB`} />
+              {stats.gpu && <Meter label="GPU" pct={stats.gpu.util} value={`${Math.round(stats.gpu.util)}%`} />}
+              {stats.gpu && <Meter label="VRAM" pct={(100 * stats.gpu.vram_used) / stats.gpu.vram_total} value={`${stats.gpu.vram_used} / ${stats.gpu.vram_total} GB`} />}
+            </div>
+          )}
+          {stats?.health && (
+            <div className="jv-health">
+              <Ring pct={stats.health.score} label="health" />
+              <div className="jv-meters">
+                {stats.health.items.map((i) => (
+                  <div key={i.name} title={i.detail}><Meter label={i.name} pct={i.score} value={`${i.score}%`} warn="low" /></div>
+                ))}
+              </div>
+            </div>
+          )}
+          <dl>
+            <dt>Mode</dt>
+            <dd title={brain ? brain.provider ?? undefined : undefined}>
+              {!brain ? 'checking…' : brain.mode === 'local' ? 'Local only' : brain.mode === 'cloud' ? `Cloud (${brain.provider ?? 'provider'})` : brain.mode === 'hybrid' ? `Hybrid, local ${brain.local_model ?? 'fallback'}` : 'No brain reachable'}
+            </dd>
+            <dt>Model</dt>
+            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud, with local fallback' : 'Local only'}</dd>
+            {stats?.gpu && <><dt>Graphics</dt><dd title={stats.gpu.name}>{stats.gpu.name}</dd></>}
+            <dt>Speed</dt>
+            <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${secs(stats.reply_ms / 1000)} to first word` : 'no reply yet'}</dd>
+            <dt>Ears</dt>
+            <dd>{settings.ears === 'browser' ? `Browser (${settings.lang})` : 'Whisper (local)'}</dd>
+            <dt>Voice</dt>
+            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro (${settings.kokoroVoice})`}</dd>
+            <dt>Uptime</dt>
+            <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
+          </dl>
+          </div>
+          </div>
+        </aside>
+      );
+      case 'now': return (
+        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing">
+          <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
+            <h2>Now</h2>
+            <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
+            <ChevronDown className="jv-chev" size={16} aria-hidden />
+          </button>
+          <div className="jv-body" inert={folded.now}>
+          <div>
+            {stats?.activity && <p className="jv-activity">{stats.activity}</p>}
+            <ol className="jv-feed" tabIndex={0} aria-label="Recent actions">
+              {(stats?.actions ?? []).map((a) => (
+                <li key={a.ts}>
+                  <b>{a.tool.replace(/_/g, ' ')}</b>
+                  <time>{ago(a.ts)}</time>
+                  <span title={a.result}>{feedSummary(a.result)}</span>
+                </li>
+              ))}
+              {!stats?.actions?.length && <li className="jv-hint">Nothing yet. Ask me to do something.</li>}
+            </ol>
+          </div>
+          </div>
+        </aside>
+      );
+      case 'test': return (
+        <>
+        {stats?.test && (stats.test.state === 'running' || Date.now() / 1000 - (stats.test.end ?? 0) < 3600) && (
+          <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label="Self test">
+            <button className="jv-fold" onClick={() => fold('test')} aria-expanded={!folded.test}>
+              <h2>Self test</h2>
+              <span className={`jv-sum jv-test-${stats.test.state}`}>
+                {stats.test.state === 'running' ? `${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''} · ${stats.test.section}` : `${stats.test.state} · ${stats.test.done} checks · ${Math.round(stats.test.took ?? 0)} s`}
+              </span>
+              <ChevronDown className="jv-chev" size={16} aria-hidden />
+            </button>
+            <div className="jv-body" inert={folded.test}>
+            <div>
+              <Meter
+                warn="none"
+                label={stats.test.state === 'running' ? `Running · ${stats.test.section}` : `Done · ${stats.test.state}`}
+                pct={stats.test.state === 'running' ? (stats.test.total ? (100 * stats.test.done) / stats.test.total : 50) : 100}
+                value={`${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''}`}
+              />
+              <ul className="jv-checks">
+                {(stats.test.checks ?? []).map((c, i) => (
+                  <li key={i} className={c.ok ? 'ok' : 'bad'} title={`${c.section}: ${c.name}`}>
+                    <span aria-label={c.ok ? 'passed' : 'failed'}>{c.ok ? '✓' : '✗'}</span>{c.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            </div>
+          </aside>
+        )}
+        </>
+      );
+      case 'bounty': return (
+        <>
+        {bounty.active && bounty.recent && (
+          <aside className={`jv-panel jv-bounty ${folded.bounty ? 'jv-folded' : ''}`} aria-label="Bug bounty">
+            <button className="jv-fold" onClick={() => fold('bounty')} aria-expanded={!folded.bounty}>
+              <h2>Hunt · {bounty.active}</h2>
+              {folded.bounty && <span className="jv-sum">{bounty.findings?.length ?? 0} findings</span>}
+              <ChevronDown className="jv-chev" size={16} aria-hidden />
+            </button>
+            <div className="jv-body" inert={folded.bounty}>
+            <div>
+              <div className="jv-sev-row">
+                {(['critical', 'high', 'medium', 'low', 'info'] as const)
+                  .filter((sv) => bounty.counts?.[sv])
+                  .map((sv) => (
+                    <span key={sv} className={`jv-sev jv-sev-${sv}`}>{bounty.counts![sv]} {sv}</span>
+                  ))}
+                {!bounty.findings?.length && <span className="jv-hint">No findings yet</span>}
+              </div>
+              <ul className="jv-finds">
+                {(bounty.findings ?? []).slice(0, 8).map((f, i) => (
+                  <li key={i} className="jv-find">
+                    <span className={`jv-sev-dot jv-sev-${f.severity}`} aria-label={f.severity} />
+                    <span className="jv-find-title">{f.title}</span>
+                    <span className="jv-find-target">{f.target}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            </div>
+          </aside>
+        )}
+        </>
+      );
+      case 'project': return <ProjectWidget path={settings.projectPath} folded={!!folded.project} onFold={fold} />;
+      case 'machine': return <MachineWidget folded={!!folded.machine} onFold={fold} />;
+      case 'clock': return <ClockWidget folded={!!folded.clock} onFold={fold} />;
+      case 'reminders': return <RemindersWidget folded={!!folded.reminders} onFold={fold} />;
+      case 'calendar': return <CalendarWidget folded={!!folded.calendar} onFold={fold} />;
+      case 'weather': return <WeatherWidget place={settings.weatherPlace} folded={!!folded.weather} onFold={fold} />;
+      case 'apps': return <AppsWidget folded={!!folded.apps} onFold={fold} />;
+      case 'notes': return <NotesWidget folded={!!folded.notes} onFold={fold} />;
+      case 'scratch': return <ScratchWidget folded={!!folded.scratch} onFold={fold} />;
+    }
+  };
+  const dockEl = (side: Exclude<DockSide, 'off'>) => {
+    if (!settings.sidebars || onPhone()) return side === 'left' && onPhone() ? panel('transcript') : null;
+    const ids = settings.dockOrder.filter((id) => settings.dock[id] === side);
+    if (!ids.length) return null;
+    return (
+      <div className={`jv-dock jv-dock-${side}${side === 'right' ? ' jv-right' : ''}`}>
+        {ids.map((id) => <Fragment key={id}>{panel(id)}</Fragment>)}
+      </div>
+    );
+  };
+
   return (
     <div
-      className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${isScene(shown) ? 'jv-look-scene' : ''} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
+      className={`jv ${settings.sidebars && !onPhone() && settings.dockOrder.some((id) => settings.dock[id] === 'top' || settings.dock[id] === 'bottom') ? 'jv-has-tb' : ''} ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${isScene(shown) ? 'jv-look-scene' : ''} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
       style={{ '--acc': accent, '--on-acc': palette.onAccent } as React.CSSProperties}
       data-palette={settings.palette}
       data-glass={settings.glass}
@@ -2035,11 +2289,11 @@ export function UltronPage() {
             style={{ visibility: 'hidden' }} onLoad={(e) => { e.currentTarget.style.visibility = 'visible'; }} />
         </div>
       )}
-      <style>{CSS}</style>
+      <style>{CSS + WIDGET_CSS}</style>
       <div className="jv-grid" aria-hidden />
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
-        <div className="jv-brand" role="img" aria-label="Ultron">U·L·T·R·O·N</div>
+        <Brand name={settings.name} style={settings.wordmark} busy={false} big />
         <div className="jv-sub">Open Ultron · by Nitish</div>
       </div>
 
@@ -2112,7 +2366,7 @@ export function UltronPage() {
       <>
       <header className="jv-top">
         <div>
-          <div className="jv-brand" role="img" aria-label="Ultron">U·L·T·R·O·N</div>
+          <Brand name={settings.name} style={settings.wordmark} busy={phase !== 'idle'} />
           {link !== 'pc' && <div className="jv-sub">{link === 'synced' ? 'Phone, linked to PC' : 'Phone, standalone'}</div>}
           {brain && (
             // At rest this line says nothing: it appears only to name what is broken.
@@ -2165,6 +2419,7 @@ export function UltronPage() {
         </div>
       </header>
 
+      {dockEl('top')}
       {isDown(dead) && (
         <div className="jv-dead" role="alert">
           <b>{BANNER.title}</b> {BANNER.hint} <code>{BANNER.command}</code>
@@ -2172,31 +2427,7 @@ export function UltronPage() {
       )}
 
       <main className="jv-stage">
-        <aside className={`jv-panel jv-log ${folded.log ? 'jv-folded' : ''}`} aria-label="Transcript">
-          <button className="jv-fold" onClick={() => fold('log')} aria-expanded={!folded.log}>
-            <h2>Transcript</h2>
-            {folded.log && <span className="jv-sum">{[...log].reverse().find((l) => l.role !== 'system' && l.text)?.text ?? 'No messages yet'}</span>}
-            <ChevronDown className="jv-chev" size={16} aria-hidden />
-          </button>
-          <div className="jv-body" inert={folded.log}>
-          {/* Screen readers hear each reply once it is finished, not every streamed word. */}
-          <p className="sr-only" aria-live="polite">
-            {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
-          </p>
-          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
-            {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
-            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
-              <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
-                {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
-              </p>
-            ))}
-            {errorReport && (
-              <ErrorReportPanel report={errorReport} onDismiss={() => setErrorReport(null)} />
-            )}
-          </div>
-          </div>
-        </aside>
+        {dockEl('left')}
 
         <div className="jv-core-wrap">
           <button className="jv-core" onClick={onCore} aria-label={phase === 'idle' ? 'Start listening' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
@@ -2250,143 +2481,7 @@ export function UltronPage() {
           <p className="jv-live" aria-live="polite">{heardLive && `“${heardLive}”`}</p>
         </div>
 
-        <div className="jv-right">
-        <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label="System status">
-          <button className="jv-fold" onClick={() => fold('sys')} aria-expanded={!folded.sys}>
-            <h2>System</h2>
-            {folded.sys && stats && (
-              <span className="jv-sum jv-sum-meters">
-                <Meter mini label="CPU" pct={stats.cpu} />
-                <Meter mini label="RAM" pct={(100 * stats.ram_used) / stats.ram_total} />
-                {stats.gpu && <Meter mini label="GPU" pct={stats.gpu.util} />}
-              </span>
-            )}
-            <ChevronDown className="jv-chev" size={16} aria-hidden />
-          </button>
-          <div className="jv-body" inert={folded.sys}>
-          <div>
-          {stats && (
-            <div className="jv-meters">
-              <Meter label="CPU" pct={stats.cpu} value={`${Math.round(stats.cpu)}%`} spark={cpuHist} />
-              <Meter label="RAM" pct={stats.ram_total ? (100 * stats.ram_used) / stats.ram_total : 0} value={`${gb(stats.ram_used)} / ${gb(stats.ram_total)} GB`} />
-              {stats.gpu && <Meter label="GPU" pct={stats.gpu.util} value={`${Math.round(stats.gpu.util)}%`} />}
-              {stats.gpu && <Meter label="VRAM" pct={(100 * stats.gpu.vram_used) / stats.gpu.vram_total} value={`${stats.gpu.vram_used} / ${stats.gpu.vram_total} GB`} />}
-            </div>
-          )}
-          {stats?.health && (
-            <div className="jv-health">
-              <Ring pct={stats.health.score} label="health" />
-              <div className="jv-meters">
-                {stats.health.items.map((i) => (
-                  <div key={i.name} title={i.detail}><Meter label={i.name} pct={i.score} value={`${i.score}%`} warn="low" /></div>
-                ))}
-              </div>
-            </div>
-          )}
-          <dl>
-            <dt>Mode</dt>
-            <dd title={brain ? brain.provider ?? undefined : undefined}>
-              {!brain ? 'checking…' : brain.mode === 'local' ? 'Local only' : brain.mode === 'cloud' ? `Cloud (${brain.provider ?? 'provider'})` : brain.mode === 'hybrid' ? `Hybrid, local ${brain.local_model ?? 'fallback'}` : 'No brain reachable'}
-            </dd>
-            <dt>Model</dt>
-            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud, with local fallback' : 'Local only'}</dd>
-            {stats?.gpu && <><dt>Graphics</dt><dd title={stats.gpu.name}>{stats.gpu.name}</dd></>}
-            <dt>Speed</dt>
-            <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${secs(stats.reply_ms / 1000)} to first word` : 'no reply yet'}</dd>
-            <dt>Ears</dt>
-            <dd>{settings.ears === 'browser' ? `Browser (${settings.lang})` : 'Whisper (local)'}</dd>
-            <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro (${settings.kokoroVoice})`}</dd>
-            <dt>Uptime</dt>
-            <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
-          </dl>
-          </div>
-          </div>
-        </aside>
-
-        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing">
-          <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
-            <h2>Now</h2>
-            <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
-            <ChevronDown className="jv-chev" size={16} aria-hidden />
-          </button>
-          <div className="jv-body" inert={folded.now}>
-          <div>
-            {stats?.activity && <p className="jv-activity">{stats.activity}</p>}
-            <ol className="jv-feed" tabIndex={0} aria-label="Recent actions">
-              {(stats?.actions ?? []).map((a) => (
-                <li key={a.ts}>
-                  <b>{a.tool.replace(/_/g, ' ')}</b>
-                  <time>{ago(a.ts)}</time>
-                  <span title={a.result}>{feedSummary(a.result)}</span>
-                </li>
-              ))}
-              {!stats?.actions?.length && <li className="jv-hint">Nothing yet. Ask me to do something.</li>}
-            </ol>
-          </div>
-          </div>
-        </aside>
-
-        {stats?.test && (stats.test.state === 'running' || Date.now() / 1000 - (stats.test.end ?? 0) < 3600) && (
-          <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label="Self test">
-            <button className="jv-fold" onClick={() => fold('test')} aria-expanded={!folded.test}>
-              <h2>Self test</h2>
-              <span className={`jv-sum jv-test-${stats.test.state}`}>
-                {stats.test.state === 'running' ? `${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''} · ${stats.test.section}` : `${stats.test.state} · ${stats.test.done} checks · ${Math.round(stats.test.took ?? 0)} s`}
-              </span>
-              <ChevronDown className="jv-chev" size={16} aria-hidden />
-            </button>
-            <div className="jv-body" inert={folded.test}>
-            <div>
-              <Meter
-                warn="none"
-                label={stats.test.state === 'running' ? `Running · ${stats.test.section}` : `Done · ${stats.test.state}`}
-                pct={stats.test.state === 'running' ? (stats.test.total ? (100 * stats.test.done) / stats.test.total : 50) : 100}
-                value={`${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''}`}
-              />
-              <ul className="jv-checks">
-                {(stats.test.checks ?? []).map((c, i) => (
-                  <li key={i} className={c.ok ? 'ok' : 'bad'} title={`${c.section}: ${c.name}`}>
-                    <span aria-label={c.ok ? 'passed' : 'failed'}>{c.ok ? '✓' : '✗'}</span>{c.name}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            </div>
-          </aside>
-        )}
-
-        {bounty.active && bounty.recent && (
-          <aside className={`jv-panel jv-bounty ${folded.bounty ? 'jv-folded' : ''}`} aria-label="Bug bounty">
-            <button className="jv-fold" onClick={() => fold('bounty')} aria-expanded={!folded.bounty}>
-              <h2>Hunt · {bounty.active}</h2>
-              {folded.bounty && <span className="jv-sum">{bounty.findings?.length ?? 0} findings</span>}
-              <ChevronDown className="jv-chev" size={16} aria-hidden />
-            </button>
-            <div className="jv-body" inert={folded.bounty}>
-            <div>
-              <div className="jv-sev-row">
-                {(['critical', 'high', 'medium', 'low', 'info'] as const)
-                  .filter((sv) => bounty.counts?.[sv])
-                  .map((sv) => (
-                    <span key={sv} className={`jv-sev jv-sev-${sv}`}>{bounty.counts![sv]} {sv}</span>
-                  ))}
-                {!bounty.findings?.length && <span className="jv-hint">No findings yet</span>}
-              </div>
-              <ul className="jv-finds">
-                {(bounty.findings ?? []).slice(0, 8).map((f, i) => (
-                  <li key={i} className="jv-find">
-                    <span className={`jv-sev-dot jv-sev-${f.severity}`} aria-label={f.severity} />
-                    <span className="jv-find-title">{f.title}</span>
-                    <span className="jv-find-target">{f.target}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            </div>
-          </aside>
-        )}
-        </div>
+        {dockEl('right')}
         {/* Fullscreen vision is the only place the captions render, and there the status
             line ("Listening for “Ultron”" or "Listening · follow-up 12s") is the only cue
             that voice is on. In the stage's own stack the captions sit above the input bar
@@ -2405,6 +2500,7 @@ export function UltronPage() {
         )}
       </main>
 
+      {dockEl('bottom')}
       <form className="jv-bar" onSubmit={sendTyped}>
         <Tip text={listening ? 'Stop listening' : 'Start listening (Space)'}>
           <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
@@ -2692,6 +2788,12 @@ export function UltronPage() {
                 </select>
               </label>
               <label>
+                <span>Name in the corner</span>
+                <select value={settings.wordmark} onChange={(e) => update({ wordmark: e.target.value as Wordmark })}>
+                  {WORDMARKS.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+                </select>
+              </label>
+              <label>
                 <span>Motion</span>
                 <Tip text="How much the orb, the hologram and the scenes move. Follow Windows slows them when Windows' animation effects are off.">
                   <select value={settings.motion} onChange={(e) => update({ motion: e.target.value as Settings['motion'] })}>
@@ -2788,16 +2890,45 @@ export function UltronPage() {
             <label>
               <span>Replies</span>
               <Tip text="How Ultron answers: length and tone. It applies to the HUD, the desktop voice and Telegram.">
-                <select value={settings.replyStyle} onChange={(e) => setReplyStyle(e.target.value as ReplyStyle)}>
+                <select value={settings.replyStyle} onChange={(e) => setReplyStyle(e.target.value as ReplyStyle | 'custom')}>
                   {(Object.keys(REPLY_STYLES) as ReplyStyle[]).map((k) => (
                     <option key={k} value={k}>{REPLY_STYLES[k].label}: {REPLY_STYLES[k].hint.toLowerCase()}</option>
                   ))}
+                  <option value="custom">Write my own</option>
                 </select>
               </Tip>
             </label>
+            {settings.replyStyle === 'custom' && (
+              <label>
+                <span>How {settings.name} should talk <output>{wordCount(settings.customStyle)} / {CUSTOM_WORDS} words</output></span>
+                <textarea
+                  className="jv-style-text"
+                  rows={4}
+                  value={settings.customStyle}
+                  onChange={(e) => update({ customStyle: wordCount(e.target.value) > CUSTOM_WORDS ? capWords(e.target.value) : e.target.value })}
+                  placeholder="For example: Talk like a calm ship's captain. Short answers, one dry joke at most, and always end with the next step."
+                />
+                <small className="jv-hint">It sets tone and length only; safety rules and confirmations stay the same. Empty, Ultron replies short and snappy.</small>
+              </label>
+            )}
 
             <label>
-              Ultron calls you
+              Name
+              <input
+                value={settings.name}
+                maxLength={24}
+                onChange={(e) => update({ name: e.target.value.replace(/[^\p{L}\p{N} .'-]/gu, '').slice(0, 24) })}
+                onBlur={() => !settings.name.trim() && update({ name: DEFAULT_NAME })}
+                placeholder={DEFAULT_NAME}
+              />
+              <small className="jv-hint">
+                Shown in the corner, used in replies and as the wake word. “Ultron” still wakes it as a backup.
+                {settings.name.trim().toLowerCase() !== 'ultron' && ' A new name is picked out of the speech transcript, so it may wake a little less reliably than “Ultron”, especially an unusual name.'}
+              </small>
+            </label>
+
+            <label>
+              {settings.name} calls you
               <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
             </label>
 
@@ -2835,6 +2966,15 @@ export function UltronPage() {
               </Tip>
               <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
             </label>
+
+            <DockSettings
+              show={settings.sidebars}
+              dock={settings.dock}
+              order={settings.dockOrder}
+              projectPath={settings.projectPath}
+              weatherPlace={settings.weatherPlace}
+              onChange={update}
+            />
 
             <fieldset>
               <legend>Your voice</legend>
@@ -3162,11 +3302,10 @@ const CSS = `
 .jv-support-cards .jv-reset+.jv-reset{margin-top:0}.jv-support-cards .jv-reset{height:auto;padding:8px 16px;white-space:nowrap;text-decoration:none;font-size:13px;margin-top:auto}
 .jv-pair code{user-select:all;word-break:break-all;color:var(--text)}
 .jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--bg);pointer-events:none;animation:jv-splash .8s var(--ease-out) forwards}
-.jv-splash .jv-brand{font-size:34px}
 @keyframes jv-splash{0%,70%{opacity:1}100%{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.jv-splash{display:none}}
 .jv-top{position:relative;display:flex;justify-content:space-between;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) 24px 16px}
-.jv-brand{font:600 18px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.4em;color:var(--text)}
+
 .jv-sub{margin-top:6px;font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 .jv-top-right{display:flex;align-items:center;gap:10px}
 .jv-clock{display:flex;flex-direction:column;align-items:flex-end;margin-right:8px;font-family:"Cascadia Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
@@ -3193,9 +3332,6 @@ const CSS = `
 .jv-panel{display:flex;flex-direction:column;min-height:0;padding:16px;border:1px solid var(--hair);border-radius:20px;background:var(--mat);-webkit-backdrop-filter:var(--mat-blur);backdrop-filter:var(--mat-blur);position:relative;transition:border-color .15s ease}
 .jv-panel::before,.jv-panel::after{content:none}
 .jv-panel h2{margin:0 0 12px;font:600 13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
-.jv-log{position:absolute;top:8px;left:24px;width:min(340px,27vw);max-height:calc(100% - 16px)}
-.jv-right{position:absolute;top:8px;right:24px;bottom:8px;width:min(320px,26vw);display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:8px;}
-.jv-right>.jv-panel{flex:none}
 .jv-log-body{overflow-y:auto;display:flex;flex-direction:column;gap:16px;padding:8px 8px 0 0;scrollbar-width:thin;scrollbar-color:var(--hair-2) transparent}
 .jv-line{flex:none;margin:0;font-size:15px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .jv-line b{display:block;margin-bottom:4px;font:600 12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
@@ -3236,7 +3372,7 @@ const CSS = `
 .jv-vision-full .jv-grid,.jv-vision-full .jv-humanoid{display:none}
 .jv-vision-full .jv-stage{pointer-events:none;flex-direction:column;justify-content:flex-end;gap:14px;padding-bottom:14px}
 .jv-vision-full .jv-stage>*{pointer-events:auto}
-.jv-vision-full .jv-core,.jv-vision-full .jv-panel,.jv-vision-full .jv-right,.jv-vision-full .jv-live,.jv-vision-full .jv-sub{display:none}
+.jv-vision-full .jv-core,.jv-vision-full .jv-panel,.jv-vision-full .jv-dock,.jv-vision-full .jv-live,.jv-vision-full .jv-sub{display:none}
 .jv-vision-full .jv-stage .jv-core-wrap{align-self:center;margin-bottom:6px}
 .jv-vision-full .jv-status{background:rgb(0 0 0/.6);padding:8px 12px;border-radius:10px}
 .jv-vision-full .jv-captions{pointer-events:none}
@@ -3435,8 +3571,7 @@ const CSS = `
 @media (max-width:1023px){
   .jv-stage{flex-direction:column;justify-content:flex-start;align-items:stretch;padding:8px 16px 16px;gap:12px;overflow-y:auto;overscroll-behavior:contain}
   .jv-stage>.jv-core-wrap{align-self:center;flex:none}
-  .jv-right{position:static;order:3;width:100%;overflow:visible;padding-bottom:0;flex:none}
-  .jv-log{position:static;order:2;width:100%;max-height:none;min-height:12rem;flex:none}
+  .jv-log{min-height:12rem}
   .jv-log .jv-log-body{max-height:40vh}
   .jv-core{width:min(70vw,46vh,420px);width:min(70vw,46svh,420px);min-width:160px}
   .jv-clock{display:none}
@@ -3445,7 +3580,7 @@ const CSS = `
   .jv-top{flex-wrap:wrap;gap:8px;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 8px}
   .jv-top-right{gap:6px;margin-left:auto}
   .jv-top-right .jv-vision-btn{display:none}
-  .jv-brand{font-size:16px;letter-spacing:.24em}
+  .jv-brand-dotted{font-size:16px;letter-spacing:.24em}
   .jv-bar{width:calc(100% - 16px);margin-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 }
 /* ---- Settings -> Appearance. Defaults need no attribute; each one below undoes one restyle choice. */
@@ -3454,6 +3589,8 @@ const CSS = `
 .jv-look-scene .jv-core-wrap{align-self:end;margin-bottom:6px}
 .jv-style{display:flex;flex-direction:column;gap:12px!important}
 .jv-style .jv-reset{margin-top:4px}
+.jv-drawer textarea.jv-style-text{min-height:96px;padding:10px 12px;border:1px solid var(--hair-2);border-radius:10px;background:var(--surface-2);color:var(--text);font:14px/1.5 inherit;resize:vertical}
+.jv-drawer small.jv-hint{font-size:13px;line-height:1.45}
 .jv[data-palette=warm]{--void:#030101;--bg:#0a0404;--surface:#170908;--surface-2:#230f0f;--faint:#8e7371;--text:#f5e8e7;--muted:#c3a19f;
   --hair:rgb(255 236 233/.09);--hair-2:rgb(255 236 233/.18);--mat:rgb(16 6 6/.82);--lg:rgb(30 12 12/.5)}
 .jv[data-glass=frosted]{--lg:var(--mat);--lg-blur:blur(12px) saturate(110%);--mat-blur:blur(12px) saturate(110%);--lg-edge:inset 0 0 0 1px var(--hair-2)}
