@@ -4,6 +4,14 @@ This fork is based on OpenUltron by codeWithNitish01, licensed under Apache 2.0.
 The original LICENSE and NOTICE files are kept unchanged. Changes made in this
 fork are documented here, as the license requires.
 
+## 2026-12-28 · JARVIS Desktop
+
+- Added the JARVIS workspace, launcher and portable Windows x64 build. The internal Python package name and settings path remain compatible.
+- Added local commands, an Arabic dashboard, reminders, on-demand account checks, parallel summaries, streaming Ollama chat and an optional Hermes gateway.
+- Used Windows DPAPI for newly saved desktop connector tokens and bot credentials, with backwards-compatible reading of legacy settings.
+- Improved OAuth callbacks, account lifecycle handling, the WhatsApp bridge and Arabic confirmations.
+- Reimplemented double-clap detection and the configurable welcome routine independently after reviewing [hectorg2211/jarvis](https://github.com/hectorg2211/jarvis/tree/4d8083186ec8ba48fe65bc7cacbf68a527933a90). No source, media or credentials from that project are bundled.
+
 ## 2026-12-27
 
 - Added `src/ultron/languages/ar.json`: a Sudanese Arabic language pack

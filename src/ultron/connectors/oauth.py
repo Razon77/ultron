@@ -283,8 +283,9 @@ def load_tokens(path: str) -> Optional[Dict[str, Any]]:
     if not p.exists():
         return None
     try:
-        raw = p.read_text(encoding="utf-8")
-        return json.loads(raw)
+        from ultron.security.desk_vault import read_json
+
+        return read_json(p)
     except (OSError, json.JSONDecodeError):
         return None
 
@@ -294,9 +295,9 @@ def save_tokens(path: str, tokens: Dict[str, Any]) -> None:
 
     Creates parent directories as needed.
     """
-    from ultron.security.file_utils import secure_write_json
+    from ultron.security.desk_vault import write_json
 
-    secure_write_json(Path(path), tokens)
+    write_json(Path(path), tokens)
 
 
 def require_access_token(tokens: Any) -> str:

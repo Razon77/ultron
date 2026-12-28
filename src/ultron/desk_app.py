@@ -20,6 +20,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from ultron.security import desk_vault
 from ultron.server import desk, ultron_brain
 from ultron.server import desk_engines as eng
 
@@ -76,6 +77,15 @@ def create_desk(port, access):
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):
         return JSONResponse({"detail": "راجع البيانات المدخلة."}, 422)
+
+    @app.exception_handler(desk_vault.VaultError)
+    async def vault_error(request: Request, exc: desk_vault.VaultError):
+        return JSONResponse(
+            {
+                "detail": "تعذّرت حماية بيانات الربط. استخدم حساب ويندوز الأصلي وشغّل فحص جارفيس."
+            },
+            503,
+        )
 
     app.include_router(desk.router)
     for route in ultron_brain.ultron_router.routes:
@@ -194,6 +204,7 @@ def notice(msg):
 
 
 def check():
+    desk_vault.check()
     for name in (
         "index.html",
         "desk.css",
@@ -238,6 +249,7 @@ def check():
 
 
 def main():
+    desk_vault.enable_for_desktop()
     if (ROOT / "node/node.exe").is_file():
         os.environ["PATH"] = str(ROOT / "node") + os.pathsep + os.getenv("PATH", "")
     parser = argparse.ArgumentParser()

@@ -231,14 +231,14 @@ def complete_github_sign_in(
                     ) from exc
                 if not login:
                     raise GitHubAuthError("GitHub approved the sign-in but returned no account login.")
-                from ultron.security.file_utils import secure_write_json
+                from ultron.security.desk_vault import write_json
 
                 with _PENDING_LOCK:
                     if _PENDING.get(pending_id) is not pending:
                         raise GitHubAuthError("GitHub sign-in was cancelled.")
                     if time.monotonic() >= pending.expires_at:
                         raise GitHubAuthError("The GitHub sign-in code expired. Start again.")
-                    secure_write_json(
+                    write_json(
                         _TOKEN_PATH,
                         {
                             "token": token,

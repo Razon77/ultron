@@ -137,7 +137,7 @@ def chat(query, model, history, notes):
             return
         model = model or installed[0]
         prompt = (
-            "You are JARVIS. Reply briefly in Sudanese Arabic unless asked otherwise. "
+            "You are JARVIS (جارفيس). Reply briefly in Arabic unless asked otherwise. Use placeholders for missing information, never invent names, dates, times or places. "
             "Draft requested messages directly. You cannot send or perform actions. "
             f"Today: {time.strftime('%Y-%m-%d')}."
         )
