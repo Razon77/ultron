@@ -8,7 +8,7 @@ from ultron import languages, ultron_voice
 from ultron.server import assistant_tools, ultron_brain
 
 
-def test_english_loads_first_and_hindi_after_it():
+def test_english_loads_first_and_hindi_after_it(garman):
     assert list(languages.packs()) == ["en", "hi"]
     assert all(p["checked_by"] for p in languages.packs().values())
 
