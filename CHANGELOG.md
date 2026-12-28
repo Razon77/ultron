@@ -10,6 +10,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Faster voice.** Hands-free with the local ears writes your sentence down while you
+pause, and answers as soon as it reads as finished instead of always waiting the full
+pause. The first words are spoken sooner.
+
+**Fixed:** short questions ("what time is it?") were ignored with the local ears.
+
+**Fixed:** quitting the desktop app left its server running, so the next launch attached
+to the old one.
+
+**Teach Ultron a task (Android).** Say "let me teach you to ...", do it once in any app,
+and Ultron repeats the same steps whenever you ask, without an AI. It stops when a button
+isn't there any more, asks before sending, buying or deleting, and never learns passwords.
+
 **Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
 the next step first, in a few short sentences, one step at a time. Off by default.
 The switch is kept on the PC, so it also applies to the desktop voice and Telegram.
@@ -35,6 +48,12 @@ Test APKs are on the [releases page](https://github.com/codeWithNitish01/OpenUlt
 Up to 1.0.4 it also gained Pilot (taps, scrolls and types in your apps, and asks
 before it posts, sends, buys or deletes), instant commands that need no AI key,
 and weather, news, web search and memory without the PC.
+1.0.6 adds updates from inside the app, a Settings menu with a page per topic, a
+default look of your choice, answers in the language you speak, and a quicker Pilot.
+
+**Routines on the phone.** "When I say movie time, volume 40 and open Netflix", then
+just "movie time". Also "when I get home, …", which waits for "I'm home". Made of
+instant commands, so they need no AI key, internet or new permission.
 
 **Phone pairing on the PC** (`src/ultron/phone_link.py`). Settings → Phone →
 **Pair my phone** makes a pairing key in `~/.openjarvis/phone.key`. Requests
@@ -56,6 +75,11 @@ once.
   `.terminal` files, and any file with the executable bit set, ask for a yes
   first, like `.exe` does.
 - The HUD skipped speaking sentences written only in Hindi (Devanagari) script.
+- Screen reading only saw the main monitor. Name another one ("what's on my second
+  monitor?") and Ultron now looks at that one.
+- On Windows and macOS, Ultron could refuse to start after a crash ("Another server is
+  already registered") when the system had given the old server's process number to
+  another program. `ultron stop` could also close that program.
 - `ultron self-update` stops a running server first and starts it again on the
   same address afterwards, so the app never keeps serving modules that are no
   longer on disk. It refuses to update over uncommitted changes unless you pass
