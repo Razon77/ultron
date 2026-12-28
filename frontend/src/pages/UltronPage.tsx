@@ -3595,10 +3595,11 @@ const CSS = `
 .jv-actions time{font-size:12px}
 .jv-actions code{font:12px/1.4 "Cascadia Mono",Consolas,monospace;color:var(--text)}
 .jv-drawer h2{margin:0;font:600 16px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--text)}
-.jv-drawer label,.jv-drawer fieldset{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;font-size:14px;color:var(--muted)}
+.jv-drawer label,.jv-drawer fieldset{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;font-size:14px;color:var(--muted);min-width:0;min-inline-size:0;max-width:100%}
 .jv-drawer legend{margin-bottom:8px}
 .jv-drawer output{float:right;color:var(--text)}
-.jv-drawer select,.jv-drawer label>input:not([type]){height:44px;padding:0 12px;border:1px solid var(--hair-2);border-radius:10px;background:var(--surface-2);color:var(--text);font-size:15px}
+.jv-drawer select,.jv-drawer label>input:not([type]){height:44px;padding:0 12px;border:1px solid var(--hair-2);border-radius:10px;background:var(--surface-2);color:var(--text);font-size:15px;width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
+.jv-drawer .jv-tip,.jv-drawer button.jv-reset,.jv-drawer input[type=range]{width:100%;min-width:0;max-width:100%}
 .jv-drawer input[type=range]{accent-color:var(--acc);height:28px}
 .jv-check{flex-direction:row!important;align-items:center;gap:12px!important;min-height:44px;color:var(--text)!important}
 .jv-check input{width:20px;height:20px;accent-color:var(--acc)}
