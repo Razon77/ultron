@@ -1,11 +1,11 @@
 //! Loop guard — detect and prevent agent loops.
 
 use sha2::{Digest, Sha256};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
-#[allow(dead_code)]
 pub struct LoopGuard {
-    seen_hashes: HashSet<String>,
+    /// How often each (tool_name, arguments) hash has been seen.
+    call_counts: HashMap<String, usize>,
     recent_calls: VecDeque<String>,
     poll_budget: usize,
     poll_count: usize,
@@ -16,7 +16,7 @@ pub struct LoopGuard {
 impl LoopGuard {
     pub fn new(max_identical: usize, max_ping_pong: usize, poll_budget: usize) -> Self {
         Self {
-            seen_hashes: HashSet::new(),
+            call_counts: HashMap::new(),
             recent_calls: VecDeque::new(),
             poll_budget,
             poll_count: 0,
@@ -29,13 +29,19 @@ impl LoopGuard {
     pub fn check(&mut self, tool_name: &str, arguments: &str) -> Option<String> {
         let hash = self.hash_call(tool_name, arguments);
 
-        // Check identical calls
-        if self.seen_hashes.contains(&hash) {
+        // Check identical calls. Like the Python fallback
+        // (``LoopGuard._python_check``), allow up to ``max_identical`` identical
+        // calls and block the one after that, so the configured limit means the
+        // same thing whichever backend is in use.
+        let count = self.call_counts.entry(hash).or_insert(0);
+        *count += 1;
+        if *count > self.max_identical {
             return Some(format!(
-                "Loop detected: identical call to '{tool_name}' with same arguments"
+                "Loop detected: identical call to '{tool_name}' with same arguments \
+                 repeated {} times (max {})",
+                *count, self.max_identical
             ));
         }
-        self.seen_hashes.insert(hash);
 
         // Check ping-pong pattern (A-B-A-B)
         self.recent_calls.push_back(tool_name.to_string());
@@ -72,7 +78,7 @@ impl LoopGuard {
     }
 
     pub fn reset(&mut self) {
-        self.seen_hashes.clear();
+        self.call_counts.clear();
         self.recent_calls.clear();
         self.poll_count = 0;
     }
@@ -94,8 +100,11 @@ impl LoopGuard {
 }
 
 impl Default for LoopGuard {
+    /// The native agents rely on this default. Before ``max_identical`` was
+    /// honoured, any second identical call was blocked, so the default keeps
+    /// that behaviour: one call per distinct (tool, arguments) pair.
     fn default() -> Self {
-        Self::new(50, 4, 100)
+        Self::new(1, 4, 100)
     }
 }
 
@@ -108,6 +117,25 @@ mod tests {
         let mut guard = LoopGuard::default();
         assert!(guard.check("calc", r#"{"expr":"2+2"}"#).is_none());
         assert!(guard.check("calc", r#"{"expr":"2+2"}"#).is_some());
+    }
+
+    #[test]
+    fn test_max_identical_allows_that_many_calls_then_blocks() {
+        let mut guard = LoopGuard::new(2, 4, 100);
+        assert!(guard.check("calc", r#"{"x":1}"#).is_none());
+        assert!(guard.check("calc", r#"{"x":1}"#).is_none());
+        let result = guard.check("calc", r#"{"x":1}"#);
+        assert!(result.is_some());
+        assert!(result.unwrap().contains("identical call"));
+    }
+
+    #[test]
+    fn test_reset_forgets_identical_calls() {
+        let mut guard = LoopGuard::new(1, 4, 100);
+        assert!(guard.check("calc", "a").is_none());
+        assert!(guard.check("calc", "a").is_some());
+        guard.reset();
+        assert!(guard.check("calc", "a").is_none());
     }
 
     #[test]

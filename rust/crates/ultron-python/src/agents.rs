@@ -361,7 +361,8 @@ pub struct PyLoopGuard {
 #[pymethods]
 impl PyLoopGuard {
     #[new]
-    #[pyo3(signature = (max_identical=50, max_ping_pong=4, poll_budget=100))]
+    // Defaults mirror ``openjarvis_agents::LoopGuard::default()``.
+    #[pyo3(signature = (max_identical=1, max_ping_pong=4, poll_budget=100))]
     fn new(max_identical: usize, max_ping_pong: usize, poll_budget: usize) -> Self {
         Self {
             inner: openjarvis_agents::LoopGuard::new(max_identical, max_ping_pong, poll_budget),
