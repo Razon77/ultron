@@ -130,8 +130,9 @@ describe('CLOUD', () => {
         worst = Math.max(worst, segmentsIn(calls));
       }
     }
-    // tendrils and weave links (<= ~2400), the cube field (<= ~2000), shells, lattice points
-    expect(worst).toBeLessThan(6500);
+    // membrane facets (<= ~3400 with the flat-fill fallback used here), creases and torn edges
+    // (<= ~2200), glints (700), stream and fragments (<= ~1900), cracks, the cube field
+    expect(worst).toBeLessThan(10000);
     expect(worst).toBeGreaterThan(300);
   });
 
@@ -197,6 +198,58 @@ describe('CLOUD', () => {
     v.draw(frame(t + 1, 'speaking'));
     expect(calls.length).toBe(before);
     expect(() => v.dispose()).not.toThrow();
+  });
+
+  it('fills the membranes in every phase', () => {
+    const { ctx, calls } = fakeContext();
+    const v = CLOUD.create(ctx);
+    v.resize(1440, 900, 1.5);
+    let t = 0;
+    for (const phase of PHASES) {
+      for (let i = 0; i < 60; i++) v.draw(frame((t += 1 / 60), phase));
+      calls.length = 0;
+      v.draw(frame((t += 1 / 60), phase));
+      expect(calls.filter((c) => c.name === 'fill').length).toBeGreaterThan(10);
+      expect(calls.filter((c) => c.name === 'closePath').length).toBeGreaterThan(300);
+    }
+  });
+
+  it('uses the etched-glass patterns when the canvas supports them', () => {
+    class FakeOffscreen {
+      width: number;
+      height: number;
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return fakeContext(this.width, this.height).ctx;
+      }
+    }
+    class FakeMatrix {
+      a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
+    }
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreen);
+    vi.stubGlobal('DOMMatrix', FakeMatrix);
+    const { ctx, raw, calls } = fakeContext();
+    const transforms: unknown[] = [];
+    const pattern = { setTransform: (m: unknown) => transforms.push(m) };
+    (raw as Record<string, unknown>).createPattern = (...args: unknown[]) => {
+      calls.push({ name: 'createPattern', args });
+      return pattern;
+    };
+    const v = CLOUD.create(ctx);
+    v.resize(1440, 900, 1);
+    let t = 0;
+    for (let i = 0; i < 30; i++) {
+      v.draw(frame((t += 1 / 60), 'idle'));
+    }
+    expect(calls.filter((c) => c.name === 'createPattern').length).toBe(2); // once per palette
+    expect(transforms.length).toBeGreaterThan(30);
+    expect(badCalls(calls)).toEqual([]);
+    // a palette change rebuilds the tiles
+    v.draw(frame((t += 1 / 60), 'idle', { accent: [63, 140, 255] }));
+    expect(calls.filter((c) => c.name === 'createPattern').length).toBe(4);
   });
 
   it('resizes between desktop and phone without breaking', () => {
