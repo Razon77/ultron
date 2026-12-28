@@ -328,8 +328,12 @@ def _preview(msg: email.message.Message, limit: int = 300) -> str:
 
 def check_email(limit: int = 5) -> dict[str, Any]:
     """Latest unread inbox messages. Read-only: nothing is marked as read."""
-    addr, pw = _creds()
+    from ultron.connectors.daybook import connected, unread
+
     limit = max(1, min(int(limit or 5), 10))
+    if connected("google"):
+        return unread(limit)
+    addr, pw = _creds()
     with imaplib.IMAP4_SSL("imap.gmail.com", timeout=20) as imap:
         imap.login(addr, pw)
         imap.select("INBOX", readonly=True)
@@ -351,6 +355,10 @@ def check_email(limit: int = 5) -> dict[str, Any]:
 
 
 def send_email(to: str, subject: str, body: str) -> None:
+    from ultron.connectors.daybook import connected
+
+    if connected("google"):
+        raise RuntimeError("Review and send your draft in Gmail.")
     addr, pw = _creds()
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = addr, to, subject
@@ -2850,7 +2858,7 @@ class _AccountPermission(BaseModel):
 class _AccountClientCredentials(BaseModel):
     service_id: str
     client_id: str
-    client_secret: str
+    client_secret: str = ""
 
 
 _ACCOUNTS_LOCK = threading.Lock()
@@ -2888,6 +2896,7 @@ def ultron_accounts(request: Request) -> dict[str, Any]:
     refuses all of them except Google's consent flow above.
     """
     _check(request)
+    _accounts_write_guard()
     with _ACCOUNTS_LOCK:
         return {"services": _accounts_catalog()}
 
@@ -2932,6 +2941,17 @@ def ultron_accounts_client_credentials(
     _check(request, json_body=True)
     _accounts_write_guard()
     from ultron.connectors.oauth import OAUTH_PROVIDERS, save_client_credentials
+
+    if req.service_id == "github":
+        from ultron.connectors.github_auth import _CLIENT_ID_PATH
+        from ultron.security.file_utils import secure_write_json
+
+        value = req.client_id.strip()
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{5,128}", value):
+            raise HTTPException(422, "راجع معرّف تطبيق GitHub.")
+        with _ACCOUNTS_LOCK:
+            secure_write_json(_CLIENT_ID_PATH, {"client_id":value})
+            return {"services": _accounts_catalog()}
 
     provider = OAUTH_PROVIDERS.get(req.service_id)
     if provider is None or req.service_id not in ("google", "dropbox", "spotify"):
@@ -3017,7 +3037,10 @@ def ultron_accounts_disconnect(req: _AccountService, request: Request) -> dict[s
         # Remove stored Google tokens too, not just the hub choice.
         from ultron.connectors.oauth import disconnect_google_account
 
-        disconnect_google_account()
+        from ultron.connectors.daybook import google_lock
+
+        with google_lock:
+            disconnect_google_account()
     if req.service_id == "github":
         # Remove the stored GitHub token too, not just the hub choice.
         from ultron.connectors.github_auth import disconnect_github_account

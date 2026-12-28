@@ -73,7 +73,9 @@ class AccountHub:
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.choices, ensure_ascii=False, indent=2), encoding="utf-8")
+        from ultron.security.file_utils import secure_write_json
+
+        secure_write_json(self.path,self.choices)
 
     def catalog(self) -> list[dict[str, Any]]:
         out = []

@@ -57,6 +57,7 @@ class _Pending:
 _PENDING: Dict[str, _Pending] = {}
 _CANCELLED: set[str] = set()
 _PENDING_LOCK = threading.Lock()
+_LINKED: list[_Pending] = []
 
 
 def _new_channel() -> Any:
@@ -171,7 +172,22 @@ def finish_whatsapp_link(pending_id: str) -> None:
     bookkeeping goes away.
     """
     with _PENDING_LOCK:
-        _PENDING.pop(pending_id, None)
+        linked = _PENDING.pop(pending_id, None)
+        if linked is not None:
+            _LINKED.append(linked)
+
+
+def pause_links() -> None:
+    """Stop our bridge on exit without deleting its authorized session."""
+    with _PENDING_LOCK:
+        links = list(_PENDING.values()) + _LINKED
+        _PENDING.clear()
+        _LINKED.clear()
+    for pending in links:
+        try:
+            pending.channel.disconnect()
+        except Exception:
+            pass
 
 
 def cancel_whatsapp_link(pending_id: str) -> None:
@@ -197,7 +213,8 @@ def disconnect_whatsapp_account(
     """Log out the linked device and delete stored session credentials."""
     # Stop any pending/running bridge we own first so files are not in use.
     with _PENDING_LOCK:
-        pendings = list(_PENDING.values())
+        pendings = list(_PENDING.values()) + _LINKED
+        _LINKED.clear()
         _PENDING.clear()
     for pending in pendings:
         try:

@@ -106,6 +106,11 @@ class WhatsAppBaileysChannel(BaseChannel):
                 "was not found on PATH.  Install Node.js 22+ and try again."
             )
 
+        bundled = _BRIDGE_SRC / "dist" / "bridge.js"
+        if bundled.is_file() and (_BRIDGE_SRC / "node_modules" / "@whiskeysockets" / "baileys").is_dir():
+            self._runtime_dir.mkdir(parents=True, exist_ok=True)
+            return bundled
+
         runtime = self._runtime_dir
         runtime.mkdir(parents=True, exist_ok=True)
 
@@ -205,11 +210,13 @@ class WhatsAppBaileysChannel(BaseChannel):
         try:
             self._stop_event.clear()
             self._process = subprocess.Popen(
-                ["node", str(bridge_js), "--auth-dir", auth],
+                [shutil.which("node") or "node", str(bridge_js), "--auth-dir", auth],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 text=True,
+                encoding="utf-8",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 bufsize=1,
             )
             self._reader_thread = threading.Thread(

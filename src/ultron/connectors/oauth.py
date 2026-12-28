@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -589,78 +590,61 @@ def _wait_for_callback_code(
     port: int = 8789,
     path: str = "/callback",
     timeout: int = 120,
+    *,
+    state: str,
+    auth_url: str,
 ) -> str:
-    """Start a localhost HTTP server and wait for ``?code=`` on *path*.
-
-    Returns the authorization code received from the OAuth redirect.
-    """
+    """Bind before opening the browser and require a matching state and path."""
+    import time
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from urllib.parse import parse_qs, urlparse
 
-    auth_code: List[str] = []
-    error: List[str] = []
+    result: List[str] = []
 
-    class _Handler(BaseHTTPRequestHandler):
+    class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            params = parse_qs(urlparse(self.path).query)
-            if "code" in params:
-                auth_code.append(params["code"][0])
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html")
-                self.end_headers()
-                self.wfile.write(
-                    b"<html><body style='font-family:system-ui;text-align:center;"
-                    b"padding:60px'>"
-                    b"<h2 style='color:#22c55e'>Connected!</h2>"
-                    b"<p>You can close this tab and return to Ultron.</p>"
-                    b"</body></html>"
-                )
-            elif "error" in params:
-                error.append(params.get("error", ["unknown"])[0])
-                self.send_response(400)
-                self.send_header("Content-Type", "text/html")
-                self.end_headers()
-                self.wfile.write(
-                    b"<html><body style='font-family:system-ui;text-align:center;"
-                    b"padding:60px'>"
-                    b"<h2 style='color:#ef4444'>Authorization Failed</h2>"
-                    b"<p>Please close this tab and try again.</p>"
-                    b"</body></html>"
-                )
+            url = urlparse(self.path)
+            fields = parse_qs(url.query)
+            if url.path != path or fields.get("state") != [state]:
+                self.send_error(400)
+                return
+            code = fields.get("code", [])
+            if "error" in fields:
+                result.append("")
+            elif len(code) == 1 and len(code[0]) < 4096:
+                result.append(code[0])
             else:
-                self.send_response(400)
-                self.end_headers()
+                self.send_error(400)
+                return
+            self.send_response(200 if result[0] else 400)
+            self.send_header("Content-Type","text/html; charset=utf-8")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.end_headers()
+            msg = "ارجع إلى جارفيس للتحقق من اكتمال الربط." if result[0] else "تم إلغاء الربط."
+            self.wfile.write(("<title>JARVIS</title><h2 dir=rtl>"+msg+"</h2>").encode())
 
         def log_message(self, *_args: Any) -> None:
             pass
 
-    # Ensure port is free
-    import socket
+    class Server(HTTPServer):
+        def get_request(self):
+            sock, addr = super().get_request()
+            sock.settimeout(3)
+            return sock, addr
 
-    test_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        test_sock.bind((host, port))
-    except OSError:
-        pass
-    finally:
-        test_sock.close()
-
-    import time
-
-    time.sleep(0.3)
-
-    server = HTTPServer((host, port), _Handler)
-    server.timeout = timeout
-
-    while not auth_code and not error:
-        server.handle_request()
-    server.server_close()
-
-    if error:
-        raise RuntimeError(f"OAuth authorization denied: {error[0]}")
-    if not auth_code:
-        raise RuntimeError("OAuth callback timed out")
-    return auth_code[0]
+    with Server((host, port), Handler) as server:
+        deadline = time.monotonic() + timeout
+        open_browser(auth_url)
+        while not result:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise RuntimeError("OAuth callback timed out")
+            server.timeout = left
+            server.handle_request()
+    if not result[0]:
+        raise RuntimeError("OAuth authorization denied")
+    return result[0]
 
 
 def _exchange_token(
@@ -733,7 +717,9 @@ def run_connector_oauth(
     )
 
     # Build auth URL
+    state = secrets.token_urlsafe(32)
     params: Dict[str, str] = {
+        "state": state,
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
@@ -743,8 +729,9 @@ def run_connector_oauth(
     auth_url = f"{provider.auth_endpoint}?{urlencode(params)}"
 
     # Open browser and wait for callback
-    open_browser(auth_url)
     code = _wait_for_callback_code(
+        state=state,
+        auth_url=auth_url,
         host=provider.callback_host,
         port=provider.callback_port,
         path=provider.callback_path,
