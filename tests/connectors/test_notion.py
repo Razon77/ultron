@@ -207,6 +207,59 @@ def test_render_blocks_to_markdown() -> None:
     assert "---" in result
 
 
+@patch("ultron.connectors.notion._notion_api_search")
+@patch("ultron.connectors.notion._notion_api_get_blocks")
+def test_sync_includes_nested_blocks(mock_blocks, mock_search) -> None:
+    """Text in toggles, columns, tables and nested lists is part of the page."""
+    from ultron.connectors.notion import NotionConnector  # noqa: PLC0415
+
+    def block(block_type: str, text: str = "", nested_id: str = "", **data) -> dict:
+        if text:
+            data["rich_text"] = [{"plain_text": text}]
+        return {
+            "id": nested_id or "leaf",
+            "type": block_type,
+            "has_children": bool(nested_id),
+            block_type: data,
+        }
+
+    def row(*cells: str) -> dict:
+        return block("table_row", cells=[[{"plain_text": cell}] for cell in cells])
+
+    tree = {
+        "page1": [
+            block("toggle", "Wi-Fi", "toggle"),
+            block("bulleted_list_item", "Fruit", "list"),
+            block("column_list", nested_id="columns"),
+            block("table", nested_id="table"),
+            block("child_page", nested_id="subpage", title="Budget"),
+        ],
+        "toggle": [block("paragraph", "The password is swordfish.")],
+        "list": [block("to_do", "Apples", "apples", checked=True)],
+        "apples": [block("bulleted_list_item", "Red ones")],
+        "columns": [block("column", nested_id="column")],
+        "column": [block("paragraph", "Left column")],
+        "table": [row("Name", "Phone"), row("Ann", "555-0100")],
+    }
+    mock_search.return_value = {"results": _SEARCH_RESPONSE["results"][:1]}
+    # A request for the sub-page would raise a KeyError.
+    mock_blocks.side_effect = lambda _token, block_id: tree[block_id]
+
+    (doc,) = NotionConnector(token="ntn_fake").sync()
+
+    assert doc.content == (
+        "Wi-Fi\n"
+        "The password is swordfish.\n"
+        "- Fruit\n"
+        "   - [x] Apples\n"
+        "      - Red ones\n"
+        "Left column\n"
+        "| Name | Phone |\n"
+        "| Ann | 555-0100 |\n"
+        "[Page: Budget]"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Test 6 — disconnect removes the credentials file
 # ---------------------------------------------------------------------------
@@ -541,6 +594,23 @@ def test_http_blocks_of_a_long_page_are_paginated(respx_mock):
         {"page_size": "100"},
         {"page_size": "100", "start_cursor": "opaque-cursor"},
     ]
+
+
+def test_nested_block_that_is_not_shared_is_left_out(respx_mock):
+    from ultron.connectors.notion import _fetch_block_tree
+
+    synced = {"id": "s1", "type": "synced_block", "has_children": True}
+    url = "https://api.notion.com/v1/blocks"
+    respx_mock.get(f"{url}/page1/children").respond(
+        200, json={"results": [synced, _text_block("last")], "has_more": False}
+    )
+    nested = respx_mock.get(f"{url}/s1/children").respond(404)
+
+    assert _fetch_block_tree("ntn_fake", "page1") == [synced, _text_block("last")]
+
+    nested.respond(500)
+    with pytest.raises(httpx.HTTPStatusError):
+        _fetch_block_tree("ntn_fake", "page1")
 
 
 @pytest.mark.parametrize("cursor", [None, "", "same-cursor"])

@@ -10,7 +10,9 @@ and paste the generated token to authenticate.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
+from textwrap import indent
 from typing import Any, Dict, Iterator, List, Optional
 
 import httpx
@@ -20,6 +22,8 @@ from ultron.connectors.oauth import delete_tokens, load_tokens, save_tokens
 from ultron.core.config import DEFAULT_CONFIG_DIR
 from ultron.core.registry import ConnectorRegistry
 from ultron.tools._stubs import ToolSpec
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -153,6 +157,31 @@ def _notion_api_get_blocks(token: str, block_id: str) -> List[Dict[str, Any]]:
         params["start_cursor"] = cursor
 
 
+def _fetch_block_tree(token: str, block_id: str) -> List[Dict[str, Any]]:
+    """Fetch the blocks of a page together with the blocks inside them.
+
+    The API lists one level at a time, so the text in toggles, columns, tables
+    and nested lists needs a request for each block that has children. They are
+    stored under ``children``. Sub-pages and databases are documents of their own.
+
+    Blocks the integration may not read, such as a synced block from a page that
+    isn't shared with it, are left out.
+    """
+    blocks = _notion_api_get_blocks(token, block_id)
+    for block in blocks:
+        if block.get("has_children") and block.get("type") not in (
+            "child_page",
+            "child_database",
+        ):
+            try:
+                block["children"] = _fetch_block_tree(token, block["id"])
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code not in (400, 403, 404):
+                    raise
+                logger.debug("Notion block %s can't be read: %s", block["id"], exc)
+    return blocks
+
+
 # ---------------------------------------------------------------------------
 # Block-to-markdown renderer
 # ---------------------------------------------------------------------------
@@ -179,7 +208,10 @@ def _render_blocks_to_markdown(blocks: List[Dict[str, Any]]) -> str:
     - ``quote`` → ``> text``
     - ``divider`` → ``---``
     - ``toggle`` → rendered as plain heading + content
+    - ``table_row`` → ``| cell | cell |``
     - Everything else → extract rich_text if available, skip otherwise
+
+    Blocks under ``children`` follow their parent, indented below a list item.
     """
     lines: List[str] = []
 
@@ -245,12 +277,28 @@ def _render_blocks_to_markdown(blocks: List[Dict[str, Any]]) -> str:
             if title:
                 lines.append(f"[Page: {title}]")
 
+        elif block_type == "table_row":
+            cells = [
+                _extract_rich_text({"rich_text": cell})
+                for cell in block_data.get("cells", [])
+            ]
+            lines.append(f"| {' | '.join(cells)} |")
+
         else:
             # Generic fallback: extract rich_text if the block data has it
             if "rich_text" in block_data:
                 text = _extract_rich_text(block_data)
                 if text:
                     lines.append(text)
+
+        nested = _render_blocks_to_markdown(block.get("children", []))
+        if nested:
+            is_list_item = block_type in (
+                "bulleted_list_item",
+                "numbered_list_item",
+                "to_do",
+            )
+            lines.append(indent(nested, "   ") if is_list_item else nested)
 
     return "\n".join(lines)
 
@@ -559,7 +607,7 @@ class NotionConnector(BaseConnector):
 
                     content = "\n\n".join(lines)
                 else:
-                    blocks = _notion_api_get_blocks(token, item_id)
+                    blocks = _fetch_block_tree(token, item_id)
                     block_content = _render_blocks_to_markdown(blocks)
                     page_prop_details: List[str] = []
                     for p_name, p_data in item.get("properties", {}).items():
