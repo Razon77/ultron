@@ -85,8 +85,8 @@ class NoticePlugin(private val activity: Activity) : Plugin(activity) {
     private fun notice(n: StatusBarNotification): JSObject? {
         val it = n.notification
         val e = it.extras
-        // Bank and password apps stay private, as with Pilot.
-        if (n.packageName == activity.packageName || PilotRules.blocked(n.packageName, label(n.packageName)) || !NoticeRules.worthReading(it.flags, it.category)) return null
+        // Not Android's own hints; bank and password apps stay private, as with Pilot.
+        if (n.packageName == activity.packageName || n.packageName == "android" || PilotRules.blocked(n.packageName, label(n.packageName)) || !NoticeRules.worthReading(it.flags, it.category)) return null
         val talk = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it)
         // Messages without a sender are your own.
         val lines = talk?.messages.orEmpty().filter { m -> m.person != null }.takeLast(3).mapNotNull { m -> m.text?.toString() }
