@@ -15,7 +15,9 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import re
 import shutil
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,7 +34,11 @@ DEFAULT_LOCAL_MODEL = "qwen3.5:2b"  # small, runs on CPU, and can read images
 DEFAULT_OLLAMA = "http://localhost:11434"
 # Ollama's address, the model that answers locally, the model that reads the screen.
 LOCAL_KEYS = ("OLLAMA_HOST", "OMNIROUTE_LOCAL_FALLBACK", "ULTRON_VISION_MODEL")
-SETUP_HINT = "Start Ultron.cmd --setup"
+SETUP_HINT = (
+    "Start Ultron.cmd --setup"
+    if sys.platform == "win32"
+    else "uv run python -m ultron.launcher --setup --no-start"  # in Ultron's folder
+)
 
 
 def keys_file() -> Path:
@@ -174,6 +180,15 @@ def is_password_setting(name: str) -> bool:
 # -- checks -------------------------------------------------------------------------
 
 
+def key_refused(r: httpx.Response) -> bool:
+    """Did the provider refuse the key? Google says so with a 400, which can also
+    mean a bad request, so there its words decide (#355)."""
+    if r.status_code == 400:
+        words = r"valid API key|API key (not valid|expired)"
+        return re.search(words, r.text, re.I) is not None
+    return r.status_code in (401, 403)
+
+
 def check_key(base: str, key: str, model: str = "") -> bool | None:
     """True: the provider accepts the key. False: it refuses it. None: can't tell
     (offline, or the provider has no models list)."""
@@ -185,11 +200,11 @@ def check_key(base: str, key: str, model: str = "") -> bool | None:
             # request is refused for a bad key, and costs nothing for a good one.
             url = f"{base}/chat/completions"
             chat = httpx.post(url, headers=auth, json={"model": model}, timeout=8)
-            if chat.status_code in (401, 403):
+            if key_refused(chat):
                 return False
     except httpx.HTTPError:
         return None
-    if r.status_code in (401, 403):
+    if key_refused(r):
         return False
     return True if r.is_success else None
 
