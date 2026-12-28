@@ -64,7 +64,7 @@ const scene = new THREE.Scene();
 scene.background = (() => {
   const c = document.createElement('canvas'); c.width = 512; c.height = 512;
   const g = c.getContext('2d'), r = g.createRadialGradient(256, 200, 20, 256, 256, 400);
-  r.addColorStop(0, '#4a0a16'); r.addColorStop(0.5, '#2a050e'); r.addColorStop(1, '#0d0104');
+  r.addColorStop(0, '#2a050a'); r.addColorStop(0.5, '#140206'); r.addColorStop(1, '#040101');
   g.fillStyle = r; g.fillRect(0, 0, 512, 512);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
@@ -74,13 +74,13 @@ camera.position.copy(CAM.base); camera.lookAt(CAM.target);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(512, 910), 0.95, 0.5, 0.26);
+const bloom = new UnrealBloomPass(new THREE.Vector2(512, 910), 0.75, 0.45, 0.3);  // softer bloom keeps the red dark instead of washing it pink
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 const C = {
-  deep: new THREE.Color('#9E001C'), bright: new THREE.Color('#FF1E38'), crimson: new THREE.Color('#B0101E'),
-  white: new THREE.Color('#FFF6CC'), amber: new THREE.Color('#FFA500'), orange: new THREE.Color('#FF3B00'), gold: new THREE.Color('#FFB52E'),
+  deep: new THREE.Color('#5E000E'), bright: new THREE.Color('#B80C16'), crimson: new THREE.Color('#7A0610'), // deep crimson, not pink
+  white: new THREE.Color('#FF9A82'), amber: new THREE.Color('#C8300E'), orange: new THREE.Color('#B82008'), gold: new THREE.Color('#D2401A'),
 };
 
 // uniforms shared by every material that sits on the body
