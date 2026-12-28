@@ -38,6 +38,8 @@ def cloud(monkeypatch):
             if request.url.path.endswith("/api/chat"):
                 if isinstance(local, int):
                     return httpx.Response(local)
+                if isinstance(local, httpx.Response):
+                    return local
                 if isinstance(local, Exception):
                     raise local
                 if local is None:
@@ -48,6 +50,8 @@ def cloud(monkeypatch):
             reply = replies.pop(0)
             if isinstance(reply, Exception):
                 raise reply
+            if isinstance(reply, httpx.Response):
+                return reply
             return httpx.Response(reply) if isinstance(reply, int) else _delta(reply)
 
         def stream(method, url, timeout=None, **kw):
@@ -162,6 +166,38 @@ def test_the_local_model_says_it_was_too_slow(monkeypatch):
         list(ultron_brain._local_stream([]))
 
 
+@pytest.mark.parametrize(
+    ("local", "why"),
+    [
+        (httpx.ReadTimeout("x"), "took too long"),
+        (httpx.ConnectError("x"), "Ollama isn't running"),
+        (500, "Ollama gave error 500"),
+        (
+            httpx.Response(500, json={"error": "model requires more system memory"}),
+            "needs more memory than is free",
+        ),
+    ],
+)
+def test_without_omniroute_the_offline_models_failure_is_told(
+    cloud, monkeypatch, local, why
+):
+    """gemma4 was set up and failed, but only OmniRoute was named (#418)."""
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
+    monkeypatch.setattr(ultron_brain, "_OMNIROUTE_DOWN_UNTIL", 0.0)
+    cloud([httpx.ConnectError("x")], ultron_brain.OMNIROUTE, local=local)
+    said = _ask()
+    assert "OmniRoute" in said and "--setup" in said and why in said
+
+
+def test_the_local_model_says_ollama_is_off(monkeypatch):
+    def off(*a, **kw):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(ultron_brain.httpx, "post", off)
+    with pytest.raises(ultron_brain._NoBrain, match="Ollama isn't running"):
+        ultron_brain._local([])
+
+
 def test_a_local_answer_cut_off_halfway_is_not_started_again(monkeypatch):
     class _Half(httpx.SyncByteStream):
         def __iter__(self):
@@ -228,6 +264,13 @@ def test_without_a_brain_it_says_why(cloud, monkeypatch, replies, key, said):
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
 
 
+def test_a_wrong_google_key_is_called_a_wrong_key(cloud, monkeypatch):
+    """Google answers 400, not 401 (#355)."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    cloud([httpx.Response(400, text='{"message": "Please pass a valid API key"}')])
+    assert "gemini didn't accept the key" in _ask()
+
+
 OMNIROUTE_CHAT = f"{ultron_brain.OMNIROUTE}/v1/chat/completions"
 PULL = f"ollama pull {ultron_brain.LOCAL_MODEL}"
 
@@ -292,8 +335,9 @@ def test_another_local_error_is_not_called_a_missing_model(monkeypatch):
         return httpx.Response(500, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(ultron_brain.httpx, "post", post)
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(ultron_brain._NoBrain, match="error 500") as failed:
         ultron_brain._local([{"role": "user", "content": "hi"}])
+    assert not isinstance(failed.value, ultron_brain._NoLocalModel)
 
 
 def test_shut_down_and_sleep_are_offered_as_different_choices():
@@ -341,3 +385,24 @@ def test_omniroute_missing_or_empty_says_what_to_do(monkeypatch):
     monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
     said = ultron_brain._why_no_brain(off, {"Authorization": "Bearer k"})
     assert "OmniRoute" not in said
+
+
+@pytest.mark.parametrize(
+    ("exc", "why"),
+    [
+        (httpx.ConnectError("x"), "Check your internet connection"),
+        (httpx.ReadTimeout("x"), "took too long"),
+        (
+            httpx.HTTPStatusError(
+                "x",
+                request=httpx.Request("POST", "http://x"),
+                response=httpx.Response(404),
+            ),
+            "error 404",
+        ),
+    ],
+)
+def test_the_message_says_why_the_provider_failed(monkeypatch, exc, why):
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")  # (#342)
+    said = ultron_brain._why_no_brain(exc, {"Authorization": "Bearer k"})
+    assert "can't reach my AI brain (nvidia)" in said and why in said
