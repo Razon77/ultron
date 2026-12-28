@@ -176,6 +176,17 @@ TOOLS = [
 NAMES = {t["function"]["name"] for t in TOOLS}
 
 
+_REMINDER_ASK = (
+    r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me"
+    r"|recu[eé]rdame|recordatorio|alarma|rappelle|rappel|alarme"
+    r"|erinnere|erinnerung|wecker|lembra|lembrete)\b"
+    r"|(?:알려|알림|리마인더|알람|깨워|기억해)"
+    r"|(?:リマインダー|知らせて|起こして|アラーム)"
+    r"|(?:提醒|闹钟)"
+    r"|(?:напомни|напоминание|будильник)"
+)
+
+
 def _asked(said: str, pattern: str) -> bool:
     return re.search(pattern, said or "", re.I) is not None
 
@@ -642,10 +653,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "set_reminder":
         text = str(args.get("text", "")).strip()[:200]
-        if not _asked(
-            said, r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me)\b"
-        ):
-            return "Only set reminders the user asked for."
+        if not _asked(said, _REMINDER_ASK):
+            return (
+                "Only set reminders the user asked for. "
+                "Do not tell the user a reminder was set."
+            )
         when = _parse_when(args.get("at"), args.get("in_minutes"))
         if not text or when is None:
             return "I need what to remind about and when (local 'YYYY-MM-DD HH:MM' or in_minutes)."
