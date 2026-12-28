@@ -46,7 +46,7 @@ ULTRON_DESKTOP_STT=small
 
 V HUD potom vyber **Settings → Language you speak → Slovenčina**.
 
-**Od verzie 1.0.8-sk.2 je po slovensky celé rozhranie** — nielen hlas a odpovede:
+**Po slovensky je celé rozhranie** — nielen hlas a odpovede:
 keď je zvolená Slovenčina, sú po slovensky všetky obrazovky, tlačidlá a hlášky
 na PC aj v telefóne (HUD, nastavenia, chat, nástenka, agenti, záznamy, zdroje
 dát, sprievodca aj chybové hlášky). Pri inom jazyku zostáva rozhranie po anglicky
