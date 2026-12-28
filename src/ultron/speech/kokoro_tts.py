@@ -196,11 +196,13 @@ class KokoroTTSBackend(TTSBackend):
                     f"Try: {hint}. Original error: {exc}"
                 ) from exc
             except SystemExit as exc:
-                # misaki.en calls spacy.cli.download("en_core_web_sm"), which invokes
-                # sys.exit(1) inside uv-managed venvs without pip -- crashing the API server.
+                # misaki.en calls spacy.cli.download("en_core_web_sm"), which
+                # invokes sys.exit(1) inside uv venvs without pip.
                 raise RuntimeError(
-                    f"Kokoro lang_code={lang_code!r} failed during spaCy/G2P model setup "
-                    "(e.g. 'en_core_web_sm' missing in a uv venv without pip)."
+                    f"Kokoro lang_code={lang_code!r} failed during spaCy setup "
+                    "(e.g. 'en_core_web_sm' missing in a uv venv without pip). "
+                    "Try: uv pip install pip && "
+                    "uv run python -m spacy download en_core_web_sm"
                 ) from exc
 
             self._pipelines[lang_code] = pipeline
