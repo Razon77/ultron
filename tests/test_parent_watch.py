@@ -64,3 +64,13 @@ def test_cleanup_errors_dont_stop_the_exit(monkeypatch, recorded_exit_codes):
 
     parent_watch.watch_parent(boom)
     assert recorded_exit_codes == [0]
+
+
+def test_the_variable_is_not_passed_on(monkeypatch, recorded_exit_codes):
+    """A program the service starts (a terminal, another `ultron serve` run in it)
+    must not end with the tray: the variable is gone once read."""
+    monkeypatch.setenv(parent_watch.ENV, "4242")
+    parent_start_times = iter([100.0, 100.0, None])
+    monkeypatch.setattr(parent_watch, "_created", lambda pid: next(parent_start_times))
+    parent_watch.watch_parent()
+    assert parent_watch.ENV not in parent_watch.os.environ

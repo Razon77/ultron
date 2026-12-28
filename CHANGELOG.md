@@ -72,14 +72,17 @@ once.
   Manager, or a crash now ends Ultron, and nothing starts it again behind your
   back. The server and the window (with its Vite) end with it in every case; Quit
   also stops OmniRoute. After a crash, the next `Start Ultron.cmd` says so and
-  shows the last lines of `desktop.log`. "Ultron, restart yourself" still works:
-  it starts a fresh copy.
+  shows the last lines of `desktop.log`; shutting down or signing out of Windows
+  is not reported as a crash. "Ultron, restart yourself" still works: it starts a
+  fresh copy.
 
 ### Fixed
 
 - Ultron's services stayed behind after the tray crashed, holding ports 8000 and
   5173; a later Quit didn't stop them. Each service now ends when its tray does,
-  and `Start Ultron.cmd` stops leftovers of an earlier run before starting.
+  and the next start stops what an earlier run left behind: only the processes
+  that run's tray recorded (same pid and start time, same install), never another
+  program. Restarting a stuck server ends only the server, not apps it opened.
 - A server that stopped, or stayed alive but stopped answering, went unnoticed:
   Ultron just stopped replying. The tray now checks it every 5 seconds, restarts it
   after about 30 seconds without an answer and says so; after two failed restarts

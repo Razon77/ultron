@@ -40,8 +40,11 @@ def parent_gone(pid: int, created: float | None) -> bool:
 def watch_parent(on_exit: Callable[[], None] = lambda: None) -> threading.Thread | None:
     """When ULTRON_PARENT_PID is set, exit this process once that process is gone:
     *on_exit* runs first (to stop this service's own children), then os._exit(0).
-    Without the variable (started by hand), nothing is watched."""
-    raw = os.environ.get(ENV, "").strip()
+    Without the variable (started by hand), nothing is watched.
+
+    The variable is removed once read: programs this service starts (a terminal,
+    another `ultron serve` run in it) must not end with the tray too."""
+    raw = os.environ.pop(ENV, "").strip()
     if not raw.isdigit():
         return None
     pid = int(raw)

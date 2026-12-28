@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import first_run, voice_id
+from ultron import first_run, service_registry, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -275,6 +275,12 @@ def _spawn(what: str, cmd: list[str], out, cwd: Path) -> subprocess.Popen | None
         log.error("Could not start %s (%s): %s", what, cmd[0], e)
         return None
     _CHILDREN.append(proc)
+    try:  # recorded so a start after a crash stops exactly this process
+        service_registry.record_service(
+            HOME_DIR / service_registry.REGISTRY_FILE_NAME, what, proc.pid, ROOT
+        )
+    except Exception:  # the service runs either way
+        log.warning("Couldn't record %s for the next start", what, exc_info=True)
     return proc
 
 
@@ -415,21 +421,22 @@ def stop_services() -> None:
 
 def _end_server(proc: subprocess.Popen) -> None:
     """End the server this tray started, deaf or not: the venv's python.exe launcher
-    and the real Python under it. Not other programs it opened for the user."""
+    and the real Python under it (service_registry.service_processes). Programs the
+    server opened for the user keep running."""
     import psutil
 
+    from ultron.service_registry import service_processes
+
     try:
-        root = psutil.Process(proc.pid)
-        for child in root.children(recursive=True):
-            try:
-                if "ultron" in " ".join(child.cmdline()):
-                    child.terminate()
-            except psutil.Error:
-                pass
-        root.terminate()
-        root.wait(10)
+        server_processes = service_processes(psutil.Process(proc.pid))
     except psutil.Error:
-        pass
+        return
+    for server_process in server_processes:
+        try:
+            server_process.terminate()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(server_processes, timeout=10)
 
 
 class ServerMonitor:
@@ -563,6 +570,32 @@ def clear_running() -> None:
         RUNNING.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+# Windows asks each window before signing out or shutting down, then ends it.
+WM_QUERYENDSESSION = 0x0011
+WM_ENDSESSION = 0x0016
+
+
+def clear_running_at_session_end(icon) -> None:  # noqa: ANN001
+    """Sign-out and shutdown end the tray without a clean exit. Remove RUNNING when
+    Windows says the session ends, so the next start doesn't report a crash. Uses
+    the hidden window pystray's tray icon already has (its message handlers)."""
+    message_handlers = getattr(icon, "_message_handlers", None)
+    if not IS_WIN or not isinstance(message_handlers, dict):
+        return
+
+    def allow_session_end(wparam: int, lparam: int) -> int:
+        return 1  # never hold up the sign-out or shutdown
+
+    def on_session_end(wparam: int, lparam: int) -> int:
+        if wparam:  # the session really ends (not cancelled by another app)
+            log.info("Windows session ends: Ultron stops with it")
+            clear_running()
+        return 0
+
+    message_handlers[WM_QUERYENDSESSION] = allow_session_end
+    message_handlers[WM_ENDSESSION] = on_session_end
 
 
 def set_autostart(on: bool) -> None:
@@ -1825,6 +1858,7 @@ class UltronApp:
             "Ultron: starting up",
             self.menu(),
         )
+        clear_running_at_session_end(self.icon)
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         (widget or Widget(self)).run()
@@ -1909,6 +1943,11 @@ def main() -> None:
     except Exception:
         pass
     load_env()
+    registry_path = HOME_DIR / service_registry.REGISTRY_FILE_NAME
+    # Started at sign-in, the launcher didn't run: stop an earlier run's services here.
+    if service_registry.stop_recorded_services(registry_path, ROOT):
+        log.info("Stopped services an earlier run left behind")
+    service_registry.start_registry(registry_path, os.getpid(), ROOT)
     mark_running()
     open_hud()  # always show the window with the orb, also after a restart
     try:

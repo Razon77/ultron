@@ -404,3 +404,93 @@ def test_new_copy_waits_for_the_old_one(monkeypatch):
 
 def test_waiting_for_a_finished_copy_returns_at_once():
     ultron_desktop.wait_for(999999999, timeout=1)  # no such process: no error, no wait
+
+
+# -- only Ultron's own processes are stopped ------------------------------------------
+
+
+class FakeServerProcess:
+    """A psutil.Process stand-in that records terminate()."""
+
+    def __init__(self, command_line, child_processes=()):
+        self.command_line = command_line
+        self.child_processes = list(child_processes)
+        self.is_terminated = False
+
+    def cmdline(self):
+        return self.command_line
+
+    def children(self, recursive=False):
+        return self.child_processes
+
+    def terminate(self):
+        self.is_terminated = True
+
+
+def test_ending_the_server_leaves_programs_it_opened(monkeypatch):
+    """An editor opened on a folder named like Ultron is not the server."""
+    import psutil
+
+    server_arguments = ["-m", "ultron.cli", "serve", "--port", "8000"]
+    real_python = FakeServerProcess([r"C:\Python313\python.exe", *server_arguments])
+    editor = FakeServerProcess([r"C:\VS Code\code.exe", r"C:\code\ultron-notes"])
+    venv_launcher = FakeServerProcess(
+        [r"E:\Ultron\.venv\Scripts\python.exe", *server_arguments],
+        [real_python, editor],
+    )
+    monkeypatch.setattr(psutil, "Process", lambda pid: venv_launcher)
+    monkeypatch.setattr(psutil, "wait_procs", lambda processes, timeout: ([], []))
+    ultron_desktop._end_server(FakeProc(["python.exe", *server_arguments]))
+    assert venv_launcher.is_terminated and real_python.is_terminated
+    assert not editor.is_terminated
+
+
+def test_started_services_are_recorded_for_the_next_start(services, monkeypatch):
+    from ultron import service_registry
+
+    recorded_services = []
+    monkeypatch.setattr(
+        service_registry,
+        "record_service",
+        lambda path, name, pid, root: recorded_services.append((path.name, name, root)),
+    )
+    monkeypatch.setattr(ultron_desktop, "_uses_local_omniroute", lambda: False)
+    ultron_desktop.ensure_services()
+    assert (
+        service_registry.REGISTRY_FILE_NAME,
+        "the Ultron server",
+        ultron_desktop.ROOT,
+    ) in recorded_services
+
+
+# -- signing out or shutting down Windows is no crash ---------------------------------
+
+
+@pytest.fixture
+def session_end_handlers(tmp_path, monkeypatch):
+    """The tray icon's window-message handlers, with the session-end ones added."""
+    monkeypatch.setattr(ultron_desktop, "IS_WIN", True)
+    monkeypatch.setattr(ultron_desktop, "RUNNING", tmp_path / "desktop.running")
+    tray_icon = type("TrayIcon", (), {"_message_handlers": {}})()
+    ultron_desktop.clear_running_at_session_end(tray_icon)
+    ultron_desktop.mark_running()
+    return tray_icon._message_handlers
+
+
+def test_the_end_of_the_windows_session_clears_the_marker(session_end_handlers):
+    query_end_session = session_end_handlers[ultron_desktop.WM_QUERYENDSESSION]
+    assert query_end_session(0, 0) == 1  # never holds up the shutdown
+    session_end_handlers[ultron_desktop.WM_ENDSESSION](1, 0)
+    assert not ultron_desktop.RUNNING.exists()
+
+
+def test_a_cancelled_session_end_keeps_the_marker(session_end_handlers):
+    session_end_handlers[ultron_desktop.WM_ENDSESSION](0, 0)  # another app said no
+    assert ultron_desktop.RUNNING.exists()
+
+
+def test_session_end_needs_the_windows_tray(monkeypatch):
+    monkeypatch.setattr(ultron_desktop, "IS_WIN", False)
+    tray_icon = type("TrayIcon", (), {"_message_handlers": {}})()
+    ultron_desktop.clear_running_at_session_end(tray_icon)
+    assert tray_icon._message_handlers == {}

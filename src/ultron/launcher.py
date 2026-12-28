@@ -312,7 +312,9 @@ def wait_for_start(procs: list) -> bool:
 
 def last_crash(path: Path | None = None) -> str | None:
     """When the app ended without a clean exit last time, its start time: the app's
-    desktop.running marker is left behind with a dead pid. The marker is removed."""
+    desktop.running marker is left behind with a dead pid. The marker is removed.
+    A marker from before the PC last started is no crash: shutting down or
+    restarting Windows ends the app without a clean exit."""
     import psutil
 
     path = path or get_config_dir() / "desktop.running"
@@ -320,7 +322,14 @@ def last_crash(path: Path | None = None) -> str | None:
         data = json.loads(path.read_text("utf-8"))
     except (OSError, ValueError):
         return None
-    pid = data.get("pid") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        path.unlink(missing_ok=True)
+        return None
+    started = data.get("started", 0)
+    if not isinstance(started, (int, float)) or started < psutil.boot_time():
+        path.unlink(missing_ok=True)
+        return None
+    pid = data.get("pid")
     try:
         if isinstance(pid, int) and "ultron_desktop" in " ".join(
             psutil.Process(pid).cmdline()
@@ -329,35 +338,28 @@ def last_crash(path: Path | None = None) -> str | None:
     except psutil.Error:
         pass
     path.unlink(missing_ok=True)
-    return datetime.fromtimestamp(data.get("started", 0)).strftime("%d %b %H:%M")
+    return datetime.fromtimestamp(started).strftime("%d %b %H:%M")
 
 
-def is_leftover(cmdline: str) -> bool:
-    """A service of an earlier Ultron run: its server, its window (`ultron gui`), or
-    that window's npm/Vite. Never another app."""
-    cmd = cmdline.lower()
-    front = str(ROOT / "frontend").lower()
-    return (
-        ("ultron.cli" in cmd and " serve" in cmd)
-        or re.search(r"ultron(\.exe|\.cli)?\"?\s+gui\b", cmd) is not None
-        or (front in cmd and "vite" in cmd)
-        or ("npm-cli.js" in cmd and "run dev" in cmd and "--strictport" in cmd)
+def stop_leftovers() -> bool:
+    """Stop what an earlier run of this install left behind: the services its tray
+    recorded (same pid and start time) and the window's Vite, which `ultron gui`
+    records the same way. Nothing is matched by its command line, so other programs
+    are never stopped. True when something was stopped."""
+    import click
+
+    from ultron import service_registry
+    from ultron.cli.gui_cmd import stop_frontend
+
+    stopped_services = service_registry.stop_recorded_services(
+        get_config_dir() / service_registry.REGISTRY_FILE_NAME, ROOT
     )
-
-
-def leftovers() -> list:
-    """Processes an earlier Ultron run left behind (see is_leftover), not this one."""
-    import psutil
-
-    found = []
-    for p in psutil.process_iter(["pid", "cmdline"]):
-        try:
-            cmd = " ".join(p.info["cmdline"] or [])
-        except (psutil.Error, TypeError):
-            continue
-        if p.pid != os.getpid() and is_leftover(cmd):
-            found.append(p)
-    return found
+    try:
+        stopped_frontend_pid = stop_frontend()
+    except click.ClickException as e:  # ownership unclear: leave it running
+        say(f"[!] {e.message}")
+        stopped_frontend_pid = None
+    return bool(stopped_services or stopped_frontend_pid)
 
 
 def stop(procs: list) -> None:
@@ -764,9 +766,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         say("  Stopped.")
-    leftover_processes = leftovers()  # no copy runs now: an earlier run's go too
-    if leftover_processes:
-        stop(leftover_processes)
+    if stop_leftovers():  # no copy runs now: an earlier run's services go too
         say("Stopped leftovers from the last run.")
 
     log = get_config_dir() / "desktop.log"
