@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ultron.security import desk_vault
-from ultron.server import desk, ultron_brain
+from ultron.server import desk, desk_speech, ultron_brain
 from ultron.server import desk_engines as eng
 from ultron.server.desk_pc import DeskController
 
@@ -214,6 +214,7 @@ def check():
         "accounts.js",
         "computer.js",
         "voice.js",
+        "speech.js",
         "jarvis.svg",
     ):
         if not (STATIC / name).is_file():
@@ -222,6 +223,13 @@ def check():
     if sys.platform == "win32":
         for name, detail, ok in desk.pc_checks():
             print("PASS" if ok else "CHECK", name, detail)
+    try:
+        wave = desk_speech.render("اختبار صوت جارفيس.")
+        print("PASS Arabic voice, WAV bytes", len(wave))
+    except desk_speech.Unavailable:
+        print("CHECK Arabic voice. Extract the entire JARVIS folder and retry.")
+    finally:
+        desk_speech.close()
     print("Account providers:", len(ultron_brain._accounts_catalog()))
     print("Local database:", len(desk.items()), "records")
     if (ROOT / "node/node.exe").is_file():
@@ -305,10 +313,13 @@ def main():
         try:
             if child is not None:
                 threading.Thread(target=prime, args=(child,), daemon=True).start()
+            if desk_speech.installed() and desk.profile().speak:
+                desk_speech.warm()
             threading.Thread(target=watch, daemon=True).start()
             server.run(sockets=[sock])
         finally:
             shutdown(child)
+            desk_speech.close()
 
 
 if __name__ == "__main__":

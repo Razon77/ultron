@@ -45,13 +45,6 @@ export async function listen(device,sensitivity,fire){
   return stop;
  }catch(e){stop();throw e}
 }
-export function speak(text){
- const s=window.speechSynthesis;if(!s)return false;
- const v=s.getVoices().find(v=>v.localService&&v.lang.startsWith('ar'));
- if(!v)return false;
- s.cancel();const u=new SpeechSynthesisUtterance(text.slice(0,1500));u.voice=v;u.lang=v.lang;s.speak(u);return true;
-}
-
 export function paint(canvas,active){
  const c=canvas.getContext('2d');if(!c)return;
  c.scale(2,2);c.translate(210,210);

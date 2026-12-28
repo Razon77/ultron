@@ -1,6 +1,7 @@
 import {$,el,btn,icon,field,select,open,close,api,info,fail,modal,panel,titles,statuses} from './base.js';
 import {accounts,sync,details} from './accounts.js';
-import {paint,listen,speak} from './voice.js';
+import {paint,listen} from './voice.js';
+import {createSpeech,summary,testLine} from './speech.js';
 import {control,renderPC} from './computer.js';
 
 const apps={gmail:'Gmail',calendar:'Google Calendar',github:'GitHub',spotify:'Spotify',drive:'Drive',whatsapp:'WhatsApp Web',code:'VS Code',cursor:'Cursor',explorer:'الملفات',notepad:'المفكرة',calculator:'الحاسبة',tasks:'مدير المهام'};
@@ -8,6 +9,65 @@ let profile={routine:[]},items=[],models={models:[],download:{}},ready=false,bus
 let session=sessionStorage.getItem('jarvis.chat')||crypto.randomUUID().replaceAll('-','');
 sessionStorage.setItem('jarvis.chat',session);
 const seen=new Set(),query=$('query'),chat=$('chat');
+let soundPhase='idle',savingVoice=false;
+const speaker=createSpeech({
+ request:(text,signal)=>api('speech',{text},{audio:true,signal}),
+ change:phase=>{soundPhase=phase;paintSound()},
+ report:info
+});
+function paintSound(){
+ const busy=soundPhase!=='idle';
+ $('voiceSwitch').disabled=!ready||savingVoice;
+ $('voiceSwitch').dataset.busy=String(busy);
+ $('voiceLabel').textContent=busy?'إيقاف الصوت':profile.speak?'اختبار الصوت':'فعّل الصوت';
+ $('voiceSwitch').title=busy?'أوقف القراءة الحالية':profile.speak?'القراءة مفعّلة. اضغط لسماع تجربة.':'تفعيل قراءة الردود وسماع تجربة';
+ if($('soundStop'))$('soundStop').hidden=!busy;
+ if($('soundState'))$('soundState').textContent=({
+   idle:'جاهز للاختبار',loading:'جارٍ تجهيز الصوت…',speaking:'يتحدث جارفيس بالصوت المدمج',
+   native:'يتحدث جارفيس بصوت الجهاز المحلي',tone:'تشغيل نغمة الاختبار'
+ })[soundPhase];
+}
+function announce(out,text){
+ if(!text||!out.isConnected)return;
+ const parent=out.parentElement;
+ parent.querySelector('.replay')?.remove();
+ const replay=btn('اسمع الرد',()=>mic?info('أوقف الإملاء أولاً.'):speaker.say(text),'replay');
+ replay.prepend(icon('sound'));parent.append(replay);
+ if(profile.speak&&!mic)void speaker.say(text);
+}
+async function tryVoice(){
+ if(mic)return info('أوقف الإملاء أولاً.');
+ speaker.prime();
+ if(!profile.speak){
+   savingVoice=true;paintSound();
+   try{profile=await api('profile',{...profile,speak:true})}
+   finally{savingVoice=false;paintSound()}
+ }
+ void speaker.say(testLine);
+ void checkOutput(true);
+}
+async function checkOutput(warn=false){
+ try{
+   const status=await api('speech/status');
+   const level=status.output||'';
+   if($('soundOutput'))$('soundOutput').textContent=(status.bundled?'الصوت العربي المدمج متوفر':'سيحاول جارفيس استخدام صوت عربي محلي من المتصفح')+(level?' · '+level:'');
+   if(warn&&(/مكتوم| 0%|تعذّر/.test(level)))info(level+' · راجع جهاز الإخراج أو اكتب «فك الكتم» إذا كان الصوت مكتوماً.',true);
+ }catch{if($('soundOutput'))$('soundOutput').textContent='تعذّر فحص الإخراج. جرّب نغمة السماعة.'}
+}
+function soundPanel(voice){
+ const box=el('section'),row=el('div',null,'row'),state=el('p'),device=el('small','جارٍ فحص المخرج…');
+ box.id='soundPanel';state.id='soundState';device.id='soundOutput';state.setAttribute('role','status');
+ const stop=btn('إيقاف الصوت',speaker.stop);stop.id='soundStop';
+ row.append(btn('اختبار صوت جارفيس',()=>mic?info('أوقف الإملاء أولاً.'):speaker.say(testLine)),
+   btn('اختبار السماعة',()=>{if(mic)return info('أوقف الإملاء أولاً.');void checkOutput();return speaker.tone()}),stop);
+ box.append(el('h3','الصوت'),voice.label,row,state,device,
+   el('small','إذا ما سمعت النغمة، تأكد من سماعة الإخراج ومستوى صوت المتصفح في خالط الصوت في ويندوز. تقدر تكتب «افتح إعدادات الصوت».'));
+ panel.append(box);paintSound();void checkOutput();
+}
+$('voiceSwitch').onclick=()=>speaker.active?speaker.stop():tryVoice().catch(fail);
+for(const gesture of ['pointerdown','keydown','touchend'])document.addEventListener(gesture,()=>{
+ if(profile.speak)speaker.prime();
+},{capture:true,passive:true});
 const examples=['ملخص اليوم','اقرأ بريدي','مواعيدي','آخر ملفاتي','إشعارات GitHub','عندي ١٢ طلب والهدف ١٦','ذكّرني بعد ١٥ دقيقة بمراجعة الطلبات','ذكرني بكرة 08:30 بالاجتماع','احفظ اجتماع الفريق يوم الأحد','افتح الحاسبة','افتح واتساب','جهز المكتب','ملاحظاتي','تذكيراتي'];
 const formatter=new Intl.DateTimeFormat('ar-EG-u-nu-latn',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const dueLabel=ts=>formatter.format(new Date(ts*1000));
@@ -20,13 +80,14 @@ function tick(){
  seen.add(item.id);activeAlert=item;
  $('alert').hidden=false;
  $('alert').replaceChildren(el('strong','حان وقت التذكير · '+item.text),btn('تم',()=>remove(item)),btn('إخفاء',dismiss));
- if(profile.speak)speak('تذكير. '+item.text);
+ if(profile.speak&&!mic)void speaker.say('تذكير. '+item.text);
  if(window.Notification?.permission==='granted'){
   try{new Notification('JARVIS',{body:item.text,tag:'jarvis-'+item.id})}catch{}
  }
 }
 function dismiss(){activeAlert=null;$('alert').hidden=true}
 function display(){
+ paintSound();
  const hasModel=models.models.includes(profile.model)?profile.model:models.models[0];
  $('status').textContent=!ready?'جارٍ الاتصال':$('mode').value==='Hermes'?'Hermes':hasModel||'الأوامر المحلية';
  $('hint').textContent=$('mode').value==='Hermes'?'تُرسل المهام بعد مراجعتك إلى بوابة Hermes.':models.download.state==='running'?'تنزيل النموذج · '+models.download.percent+'٪':hasModel?'المحادثة على جهازك. الحسابات تتصل بخدماتها عند الطلب.':'فعّل نموذج المحادثة المجاني من إعدادات الذكاء ‹';
@@ -88,7 +149,7 @@ function scrollEnd(){chat.scrollTop=chat.scrollHeight}
 function show(out,r){
  out.textContent=r.text||'';const parent=out.parentElement;
  if(r.type==='app'){
-  const action=btn('تأكيد الفتح',async()=>{await api('launch',{app:r.app,confirmed:true});action.remove();info('أرسلت طلب الفتح.')});parent.append(action)
+  const action=btn('تأكيد الفتح',async()=>{await api('launch',{app:r.app,confirmed:true});action.remove();info('أرسلت طلب الفتح.');announce(out,'أرسلت طلب الفتح.')});parent.append(action)
  }
  if(r.type==='welcome')parent.append(btn('ابدأ الترحيب',welcome));
  if(r.sections)for(const s of r.sections){
@@ -100,7 +161,7 @@ function show(out,r){
    }
    parent.append(block);
  }
- if(r.text&&(profile.speak||r.greeting)&&!['app','welcome'].includes(r.type)&&!speak(r.text))info('ثبّت صوتاً عربياً محلياً في ويندوز لسماع القراءة.');
+ announce(out,summary(r));
  scrollEnd()
 }
 async function ask(q,mode='JARVIS',appName){
@@ -116,13 +177,13 @@ async function ask(q,mode='JARVIS',appName){
    }catch(e){busy=false;display();fail(e)}
   });return
  }
- busy=true;query.value='';display();const out=begin(q);
+ speaker.stop();busy=true;query.value='';display();const out=begin(q);
  controller=new AbortController();
  try{
   const endpoint=mode==='device'?'pc/preview':mode==='installed'?'pc/installed':'ask';
   const payload=mode==='device'?{text:q}:mode==='installed'?{text:appName}:{text:q,history:conversation};
   const result=await api(endpoint,payload,{signal:controller.signal,onText:t=>{out.textContent=t;scrollEnd()}});
-  if(result.type==='pc')await renderPC(out,result,scrollEnd,()=>control(ask,editCommand,'برامجي'));
+  if(result.type==='pc')await renderPC(out,result,scrollEnd,()=>control(ask,editCommand,'برامجي'),text=>announce(out,text));
   else show(out,result);
   // Only free-text model conversations enter subsequent prompts. Never include account reads.
   if(result.type==='model')conversation=[...conversation,{role:'user',content:q.slice(-2000)},{role:'assistant',content:result.text.slice(-2000)}].slice(-8);
@@ -164,13 +225,14 @@ function add(kind){
 }
 function settings(){
  open('إعدادات الذكاء');
- const m=el('div',null,'stack');m.id='modelList';panel.append(m);
- const notes=field('استخدم أحدث ١٠ ملاحظات في المحادثة المحلية','checkbox'),voice=field('اقرأ الردود والتذكيرات بصوت ويندوز العربي','checkbox');
+ const m=el('div',null,'stack');m.id='modelList';
+ const notes=field('استخدم أحدث ١٠ ملاحظات في المحادثة المحلية','checkbox'),voice=field('اقرأ الردود والتذكيرات والترحيب تلقائيًا','checkbox');
  for(const f of [notes,voice])f.label.className='check';
  notes.input.checked=profile.notes;voice.input.checked=profile.speak;
- panel.append(notes.label,voice.label,btn('حفظ التفضيلات',async()=>{
+ soundPanel(voice);
+ panel.append(m,notes.label,btn('حفظ التفضيلات',async()=>{
   const model=$('modelName')?.value||'';
-  profile=await api('profile',{...profile,notes:notes.input.checked,speak:voice.input.checked,model});close();display()
+  profile=await api('profile',{...profile,notes:notes.input.checked,speak:voice.input.checked,model});if(!profile.speak)speaker.stop();close();display()
  },'primary'),el('hr'),el('h3','Hermes Agent · اختياري'),el('p','اربط بوابتك المحلية على 127.0.0.1:8642 للمهام المتقدمة. قد تستخدم خدمات خارجية حسب إعدادك. المفتاح لهذه الجلسة فقط.'));
  if(agent)panel.append(btn('فصل Hermes',async()=>{await api('hermes/connect',{key:''});$('mode').value='JARVIS';await overview();settings()}));
  else{
@@ -236,19 +298,19 @@ function routine(){
   arm.disabled=true;
   try{
    await save();if(left)return;
-   const stop=await listen(device.input.value,profile.sensitivity,()=>{if(!modal.open&&!mic&&!window.speechSynthesis?.speaking)welcome().catch(fail)});
+   const stop=await listen(device.input.value,profile.sensitivity,()=>{if(!modal.open&&!mic&&!speaker.active)welcome().catch(fail)});
    if(left){stop();return}
    clapStop=stop;armed();close();info('التصفيق مفعّل لهذه الجلسة. صفّق مرتين لبدء الترحيب.');
   }catch{if(!left)info('تعذّر التفعيل. راجع الاسم وإذن الميكروفون.')}finally{arm.disabled=false}
  },'primary');
- panel.append(sensitivity.label,device.label,el('p','الترحيب الصوتي يحتاج صوتاً عربياً محلياً في ويندوز. يظل التصفيق مفعّلاً لهذه الجلسة فقط.'),arm,btn('حفظ فقط',async()=>{await save();close()}));
+ panel.append(sensitivity.label,device.label,el('p','فعّل قراءة الردود في الإعدادات لسماع الترحيب بالصوت المدمج. يظل التصفيق مفعّلاً لهذه الجلسة فقط.'),arm,btn('حفظ فقط',async()=>{await save();close()}));
 }
 function dictate(){
  if(mic){mic.stop();return}
  confirmAction('الإملاء الصوتي','قد يستخدم متصفحك خدمة على الإنترنت للتعرّف على الكلام. راجع النص قبل الإرسال. تقدر كمان تستخدم Win + H داخل خانة الكتابة.','ابدأ الإملاء',()=>{
   const API=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!API)return info('استخدم Win + H داخل خانة الكتابة.');
-  mic=new API();mic.lang='ar-SA';mic.continuous=false;
+  speaker.stop();mic=new API();mic.lang='ar-SA';mic.continuous=false;
   mic.onresult=e=>{query.value=e.results[0][0].transcript.replace(/^(?:(?:يا|hey)\s+)?(?:جار[فڤ]يس|jarvis)[\s،,:]*/i,'');query.focus();display()};
   mic.onerror=()=>info('تعذّر الإملاء. جرّب Win + H.');
   mic.onend=()=>{mic=null;$('mic').classList.remove('on')};
@@ -274,16 +336,16 @@ $('stop').onclick=()=>{if(live){stopRequested=true;void poll()}else controller?.
 $('reset').onclick=()=>{
  if(busy)return;conversation=[];chat.replaceChildren();chat.hidden=true;$('intro').hidden=false;query.value='';
  session=crypto.randomUUID().replaceAll('-','');sessionStorage.setItem('jarvis.chat',session);
- window.speechSynthesis?.cancel();display();query.focus()
+ speaker.stop();display();query.focus()
 };
 $('engine').onclick=$('settings').onclick=$('hint').onclick=settings;
 $('routine').onclick=routine;$('claps').onclick=()=>clapStop?mute():routine();$('welcome').onclick=()=>welcome().catch(fail);
 $('mic').onclick=dictate;
-const release=()=>{mute();mic?.abort();window.speechSynthesis?.cancel()};
+const release=()=>{mute();mic?.abort();speaker.stop()};
 window.addEventListener('pagehide',release);
 $('quit').onclick=()=>confirmAction('إغلاق جارفيس','حيتوقف التنبيه بالتذكيرات والتنزيلات الجارية. أي مهمة نشطة في Hermes ممكن تواصل هناك.','إغلاق جارفيس',async()=>{
  await api('quit',{});release();document.body.replaceChildren(el('p','تم إغلاق جارفيس. تقدر تقفل النافذة.'));
  window.close();setTimeout(()=>location.replace('about:blank'),1500)
 });
-tick();paint($('orb'),()=>!!(clapStop||mic));window.speechSynthesis?.getVoices();
+tick();paint($('orb'),()=>!!(clapStop||mic||speaker.active));
 void init();setInterval(tick,2000);setInterval(()=>{if(ready)void refresh()},30000);

@@ -15,12 +15,13 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt
 
 from ultron.connectors import daybook
 from ultron.server import desk_engines as eng
 from ultron.server import desk_pc as pc
+from ultron.server import desk_speech
 from ultron.server import desk_windows as windows
 from ultron.server.ultron_brain import _accounts_write_guard, _check
 from ultron.server.ultron_safety import _lock, db, log_action, looks_secret, redact
@@ -107,11 +108,37 @@ SCHEMA = "CREATE TABLE IF NOT EXISTS desk_items(id INTEGER PRIMARY KEY AUTOINCRE
 
 class Profile(BaseModel):
     name: str = Field(default="", max_length=36)
-    speak: bool = False
+    speak: bool = True
     notes: bool = False
     routine: list[str] = Field(default_factory=list, max_length=6)
     sensitivity: Literal["low", "normal", "high"] = "normal"
     model: str = Field(default="", max_length=180)
+
+
+class Speech(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=200)
+
+
+@router.get("/speech/status")
+def speech_status():
+    try:
+        output = windows.audio() if sys.platform == "win32" else None
+    except windows.Problem:
+        output = "تعذّر قراءة مستوى الصوت. راجع جهاز الإخراج في ويندوز."
+    return {"bundled": desk_speech.installed(), "output": output}
+
+
+@router.post("/speech")
+def speech(data: Speech):
+    text = " ".join(data.text.split())
+    if not any(c.isalnum() for c in text) or looks_secret(text) or "\x00" in text:
+        raise HTTPException(422, "تجاوزت قراءة هذا النص.")
+    try:
+        audio = desk_speech.render(text)
+    except desk_speech.Unavailable:
+        raise HTTPException(503, "تعذّر تشغيل الصوت المدمج.") from None
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 class Entry(BaseModel):

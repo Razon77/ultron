@@ -11,6 +11,10 @@
 
 راجع [دليل التشغيل والخصوصية والحسابات](docs/jarvis-ar.txt) قبل الربط. يعرض WhatsApp حالة الجلسة فقط، ويستعمل Telegram وDiscord هوية البوت. يمكن أن يستخدم الإملاء الصوتي خدمة إنترنت. تحمي نسخة ويندوز رموز الربط الجديدة عبر DPAPI. ملفات جلسة واتساب وملاحظاتك خارج هذه الحماية. احتفظ بمجلد إعداداتك الخاص بعيداً عن المشاركة والنسخ العامة.
 
+## صوت جارفيس
+
+اضغط **اختبار الصوت** فوق المحادثة. إذا كانت القراءة معطّلة في إعداداتك السابقة، اضغط **فعّل الصوت** مرة واحدة. صوت عربي مدمج في الحزمة يعمل محلياً حتى بدون نموذج محادثة. في الإعدادات يوجد **اختبار السماعة** بنغمة مستقلة عن الكلام. لإيقاف القراءة التلقائية أزل علامة القراءة واضغط **حفظ التفضيلات**.
+
 ## التحكم في الكمبيوتر
 
 جرّب «حالة الجهاز»، «افتح إكسل»، «النوافذ المفتوحة»، «خلي الصوت ٣٠» أو «ابحث عن ملف تقرير». من **جهازي** افتح **فحص** للتحقق من قدرات ويندوز، أو **اختصاراتي** لحفظ روتين يصل إلى خمس خطوات. اختر وضع **جهازي** بجوار خانة الكتابة للمعاينة قبل التنفيذ. راجع [أمثلة التحكم وإدارة الملفات](docs/jarvis-ar.txt) للتفاصيل.
@@ -19,9 +23,16 @@
 
 Use Python 3.12 or 3.13 and uv. For Windows audio controls use the provided Start JARVIS.cmd, which includes pycaw and comtypes. Start with `uv run --locked --extra server --with socksio==1.0.0 python -m ultron.desk_app` or run `Start JARVIS.cmd`. For local chat from source, run Ollama on 127.0.0.1 port 11434. The portable Windows package includes its own CPU runtime. The optional WhatsApp bridge needs Node.js and npm when running from source. Hermes is an optional, separately configured service.
 
-Build a portable archive from a Git checkout with uv, Node 22.22.1 or later, npm 11, Git and ImageMagick 7. Run `python scripts/build_jarvis.py` or use `scripts/build-windows-release.ps1`. Build inputs are downloaded to `dist/inputs`. The output is `dist/JARVIS-Windows-x64.zip`. Model weights, personal settings and OAuth registrations are excluded.
+Build a portable archive from a Git checkout with uv, Node 22.22.1 or later, npm 11, Git and ImageMagick 7. Run `python scripts/build_jarvis.py` or use `scripts/build-windows-release.ps1`. Build inputs are downloaded to `dist/inputs`. The output is `dist/JARVIS-Windows-x64.zip`. The Arabic speech model is bundled. Chat model weights, personal settings and OAuth registrations are excluded.
 
-Run the desktop checks with `uv run --locked --extra server --with socksio==1.0.0 python -m ultron.desk_app --check`. Device-specific tests are in [test_desk_pc.py](tests/test_desk_pc.py). The regression tests are in [test_jarvis_desk.py](tests/test_jarvis_desk.py) and [desk-voice.test.mjs](tests/desk-voice.test.mjs). Run the latter with `node --test tests/desk-voice.test.mjs` on Node 22.22 or later.
+The source launcher downloads the pinned speech assets on first use. For manual setup, run the following commands from the checkout.
+
+    python scripts/build_jarvis.py --voice-only
+    uv run --locked --extra server --with socksio==1.0.0 --with sherpa-onnx==1.12.39 python -m ultron.desk_app
+
+See [voice credits](docs/voice-notice.txt). If speech assets are missing, only a locally installed Arabic browser voice is eligible for fallback.
+
+Run the desktop checks with `uv run --locked --extra server --with socksio==1.0.0 python -m ultron.desk_app --check`. Device-specific tests are in [test_desk_pc.py](tests/test_desk_pc.py). The regression tests are in [test_jarvis_desk.py](tests/test_jarvis_desk.py) and [desk-voice.test.mjs](tests/desk-voice.test.mjs). Run the latter with `node --test tests/desk-voice.test.mjs tests/desk-speech.test.mjs` on Node 22.22 or later.
 
 This fork retains the internal Python package name and settings path for compatibility with [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) by codeWithNitish01. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [fork changes](CHANGES-FORK.md). The independently implemented welcome routine draws on [hectorg2211/jarvis](https://github.com/hectorg2211/jarvis).
 

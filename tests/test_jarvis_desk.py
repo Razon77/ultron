@@ -418,3 +418,119 @@ def test_validate_stream_and_cloud_alias(ui, monkeypatch):
         {"text": "افتح الحاسبة"},
         {"done": True},
     ]
+
+
+def test_speech_default_and_existing_profile(ui):
+    assert ui.get(API + "overview").json()["profile"]["speak"] is True
+    for enabled in [False, True]:
+        payload = {"name": "سيف", "speak": enabled, "routine": ["calculator"]}
+        assert ui.post(API + "profile", json=payload).status_code == 200
+        assert ui.get(API + "overview").json()["profile"].items() >= payload.items()
+
+
+def test_speech_output_and_privacy(ui, monkeypatch):
+    from ultron.server import desk_speech as voice
+
+    calls = []
+    wave = voice._wav([0.1, -0.08] * 1900, 22050)
+    monkeypatch.setattr(voice, "render", lambda msg: calls.append(msg) or wave)
+    result = ui.post(API + "speech", json={"text": " كيف  حالك؟ "})
+    assert result.status_code == 200
+    assert result.headers["content-type"] == "audio/wav"
+    assert result.headers["cache-control"] == "no-store"
+    assert result.content == wave and wave[:4] == b"RIFF"
+    assert calls == ["كيف حالك؟"]
+    for data in [
+        {"text": ""},
+        {"text": "    "},
+        {"text": "س" * 201},
+        {"text": "test" + chr(0)},
+        {"text": "password=my-private-value"},
+        {"text": "hi", "file": "never.wav"},
+    ]:
+        assert ui.post(API + "speech", json=data).status_code == 422
+    for headers, status in [
+        ({"X-Ultron-Desk": "wrong"}, 401),
+        ({"origin": "https://example.org"}, 403),
+    ]:
+        assert (
+            ui.post(API + "speech", json={"text": "test"}, headers=headers).status_code
+            == status
+        )
+    assert calls == ["كيف حالك؟"]
+    assert not ui.get(API + "overview").json()["items"]
+
+
+def test_missing_speech_data_does_not_block_desk(ui, monkeypatch, tmp_path):
+    from ultron.server import desk_speech as voice
+
+    monkeypatch.setattr(voice, "ASSETS", tmp_path)
+    assert ui.get(API + "speech/status").json()["bundled"] is False
+    assert ui.post(API + "speech", json={"text": "تجربة"}).status_code == 503
+    assert ui.get(API + "overview").status_code == 200
+
+
+def test_output_status_is_read_only(ui, monkeypatch):
+    calls = []
+    monkeypatch.setattr(desk, "sys", type("Win", (), {"platform": "win32"}))
+    monkeypatch.setattr(
+        desk.windows, "audio", lambda: calls.append("read") or "مستوى الصوت 10% · مكتوم"
+    )
+    assert "مكتوم" in ui.get(API + "speech/status").json()["output"]
+    assert calls == ["read"]
+
+
+def test_speech_wave_volume_and_validation():
+    import array
+    import io
+    import wave
+
+    from ultron.server import desk_speech as voice
+
+    with pytest.raises(ValueError):
+        voice._wav([0] * 5000, voice.RATE)
+    with pytest.raises(ValueError):
+        voice._wav([0.4] * 5000, 0)
+    with wave.open(io.BytesIO(voice._wav([0.8, -1.2] * 3000, voice.RATE))) as audio:
+        assert audio.getnchannels() == 1
+        assert audio.getsampwidth() == 2
+        assert audio.getframerate() == voice.RATE
+        pcm = array.array("h", audio.readframes(6000))
+        assert 20000 < max(map(abs, pcm)) < 32000
+
+
+def test_speech_engine_restart_on_worker_failure(monkeypatch):
+    from io import BytesIO
+
+    from ultron.server import desk_speech as voice
+
+    wav = voice._wav([0.45, -0.5] * 2000, voice.RATE)
+
+    class Process:
+        def __init__(self, data):
+            self.stdin = BytesIO()
+            self.stdout = BytesIO(data)
+            self.killed = False
+
+        def poll(self):
+            return 1 if self.killed else None
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, timeout):
+            return 0
+
+    dead = Process(b"")
+    healthy = Process(len(wav).to_bytes(4, "little") + wav)
+    monkeypatch.setattr(voice, "_proc", dead)
+    monkeypatch.setattr(voice, "installed", lambda: True)
+    monkeypatch.setattr(voice, "_start", lambda: healthy)
+    with pytest.raises(voice.Unavailable):
+        voice.render("تجربة")
+    assert dead.killed and voice._proc is None
+    try:
+        assert voice.render("اختبار") == wav
+    finally:
+        voice.close()
+    assert healthy.killed

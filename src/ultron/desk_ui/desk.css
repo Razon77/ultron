@@ -142,3 +142,16 @@ progress{width:100%;accent-color:var(--cyan)}
 .pc-plans button.pc-power{background:#45252a;border-color:#995044;color:#ffc7c7}
 @media(max-width:540px){nav button{font-size:13px;padding:6px 4px;gap:4px}nav .icon{display:none}.pc-tabs{gap:4px}.pc-tabs button,.pc-grid button{font-size:13px}.pc-metrics>div{padding:8px;font-size:14px}.pc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:801px) and (max-width:950px){nav button{font-size:13px;padding:6px 4px}.clock b{font-size:15px}}
+
+#voiceSwitch,#reset{flex:none;white-space:nowrap}
+#voiceSwitch{color:var(--cyan);border-color:#2b5666;background:#0d2633;padding:5px 11px}
+#voiceSwitch[data-busy=true]{color:#ffdbac;border-color:#865a3c;background:#281d16}
+#engine{min-width:0}
+#chat .replay{font-size:13px;color:var(--cyan);margin-top:8px;padding:3px 10px;background:#102533}
+#soundPanel{border:1px solid var(--line);background:#0c1926;border-radius:15px;padding:15px;display:grid;gap:10px}
+#soundState{color:var(--cyan);font-size:14px}
+#soundPanel small{color:var(--muted);line-height:1.7}
+@media(max-width:530px),(min-width:801px) and (max-width:935px){
+ .mainhead{gap:6px}.mainhead #reset span:not(.icon){display:none}
+ .mainhead #reset{padding:6px}#engine{padding:5px 8px}#voiceSwitch{padding:5px 8px}
+}

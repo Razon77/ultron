@@ -4,6 +4,13 @@ This fork is based on OpenUltron by codeWithNitish01, licensed under Apache 2.0.
 The original LICENSE and NOTICE files are kept unchanged. Changes made in this
 fork are documented here, as the license requires.
 
+## 2026-12-28 · JARVIS Arabic playback
+
+- Bundled offline Arabic speech with the portable package. Audio is generated in an isolated worker.
+- Added playback and output tests, replay, cancellation, voice loading checks, and speech for device replies.
+- New profiles start with reading enabled. A saved mute choice remains in effect until explicitly enabled.
+- Kept speech data in memory. Account digests read counts only. Voice sources are listed in docs/voice-notice.txt.
+
 ## 2026-12-28 · JARVIS Desktop controls
 
 - Added the Arabic device panel, startup checks, local workflows, bounded file search, volume, media, window and power controls.

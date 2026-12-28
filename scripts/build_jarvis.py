@@ -5,6 +5,8 @@ import hashlib
 import os
 import shutil
 import subprocess
+import tarfile
+import tempfile
 import urllib.request
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -16,7 +18,26 @@ PY = "cpython-3.13.18-windows-x86_64-none"
 NODE = "node-v22.22.1-win-x64"
 SITE = "runtime/Lib/site-packages/"
 BRIDGE = SITE + "ultron/channels/whatsapp_baileys_bridge/"
+VOICE_ARCHIVES = {
+    "model.tar.bz2": (
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ar_JO-kareem-medium.tar.bz2",
+        "9ebbcea30e0fbd588f7b2cb45ee897d6aeb1bf5791cbc037a7b5a3f641e3dbce",
+    ),
+    "espeak-ng.txt": (
+        "https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING",
+        "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    ),
+    "microsoft.txt": (
+        "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.23.2/LICENSE",
+        "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+    ),
+    "rhasspy.txt": (
+        "https://raw.githubusercontent.com/rhasspy/piper/master/LICENSE.md",
+        "4cd71dece7037f1d6d93cce7570c57ab75ea9ac566fd4990be2f3ab08d15b47f",
+    ),
+}
 ARCHIVES = {
+    **VOICE_ARCHIVES,
     "node.zip": (
         f"https://nodejs.org/dist/v22.22.1/{NODE}.zip",
         "877cb93829e14fffbbc7903e7d8037336c9a79f3ea43c5d0b8c2379b79da56de",
@@ -35,6 +56,52 @@ def digest(file):
 
 def run(*args, wd=ROOT):
     subprocess.run([str(a) for a in args], cwd=wd, check=True)
+
+
+def voice_files(cache):
+    prefix = "vits-piper-ar_JO-kareem-medium/"
+    with tarfile.open(cache / "model.tar.bz2", "r|bz2") as archive:
+        for item in archive:
+            if not item.isfile():
+                continue
+            name = item.name.removeprefix(prefix)
+            if (
+                item.name == name
+                or "\\" in name
+                or ":" in name
+                or any(part in ("", ".", "..") for part in name.split("/"))
+            ):
+                raise ValueError("Invalid voice path")
+            if name.startswith("espeak-ng-data/") or name in {
+                "ar_JO-kareem-medium.onnx",
+                "ar_JO-kareem-medium.onnx.json",
+                "tokens.txt",
+                "MODEL_CARD",
+            }:
+                yield name, archive.extractfile(item).read()
+
+
+def add_voice(cache, add):
+    for name, data in voice_files(cache):
+        add(SITE + "ultron/voice_ar/" + name, data)
+    for name in VOICE_ARCHIVES:
+        if name.endswith(".txt"):
+            add("licenses/voice/" + name, cache / name)
+    add("licenses/voice/NOTICE.txt", ROOT / "docs/voice-notice.txt")
+
+
+def setup_source_voice(cache):
+    dest = PACKAGE / "voice_ar"
+    if dest.exists():
+        if (dest / "ar_JO-kareem-medium.onnx").is_file():
+            return
+        raise ValueError("Incomplete voice_ar folder. Move it aside and retry.")
+    with tempfile.TemporaryDirectory(dir=PACKAGE) as tmp:
+        for name, data in voice_files(cache):
+            file = Path(tmp, "voice_ar", name)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        Path(tmp, "voice_ar").rename(dest)
 
 
 def prepare(cache):
@@ -83,6 +150,8 @@ def prepare(cache):
         "httpx",
         "socksio==1.0.0",
         "pycaw==20251023",
+        "sherpa-onnx==1.12.39",
+        "sherpa-onnx-core==1.12.39",
         "comtypes==1.5.0",
         "tomlkit",
         "python-multipart",
@@ -222,8 +291,9 @@ def package(cache, out):
             ):
                 add("runtime/" + name, f)
         for name, f in files(cache / "winpkgs"):
-            if not name.startswith("bin/"):
+            if not name.startswith(("bin/", "Scripts/")) and name != ".lock":
                 add(SITE + name, f)
+        add_voice(cache, add)
         sources = subprocess.check_output(
             ["git", "ls-files", "-z", "src/ultron"], cwd=ROOT
         )
@@ -261,6 +331,14 @@ def package(cache, out):
         SITE + "ultron/server/desk_pc.py",
         SITE + "ultron/server/desk_files.py",
         SITE + "ultron/server/desk_windows.py",
+        SITE + "ultron/server/desk_speech.py",
+        SITE + "ultron/voice_ar/ar_JO-kareem-medium.onnx",
+        SITE + "ultron/voice_ar/tokens.txt",
+        SITE + "ultron/voice_ar/espeak-ng-data/ar_dict",
+        SITE + "ultron/voice_ar/espeak-ng-data/phontab",
+        SITE + "sherpa_onnx/lib/_sherpa_onnx.cp313-win_amd64.pyd",
+        SITE + "sherpa_onnx/lib/onnxruntime.dll",
+        "licenses/voice/NOTICE.txt",
         SITE + "pycaw/pycaw.py",
         SITE + "comtypes/__init__.py",
         SITE + "ultron/security/desk_vault.py",
@@ -275,6 +353,7 @@ def package(cache, out):
             "index.html",
             "desk.js",
             "voice.js",
+            "speech.js",
             "desk.css",
             "accounts.js",
             "computer.js",
@@ -301,15 +380,24 @@ if __name__ == "__main__":
     parser.add_argument(
         "--out", type=Path, default=ROOT / "dist/JARVIS-Windows-x64.zip"
     )
+    parser.add_argument(
+        "--voice-only",
+        action="store_true",
+        help="Install the local voice into a source checkout",
+    )
     args = parser.parse_args()
     directory = args.cache.resolve()
     directory.mkdir(exist_ok=True, parents=True)
-    for name, (url, expected) in ARCHIVES.items():
+    archives = VOICE_ARCHIVES if args.voice_only else ARCHIVES
+    for name, (url, expected) in archives.items():
         dest = directory / name
         if not dest.is_file() and not args.prepared:
             urllib.request.urlretrieve(url, dest)
         if digest(dest) != expected:
             raise ValueError(f"Incorrect digest for {name}. Remove cached file.")
+    if args.voice_only:
+        setup_source_voice(directory)
+        raise SystemExit(0)
     if not args.prepared:
         prepare(directory)
     package(directory, args.out.resolve())

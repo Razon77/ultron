@@ -97,7 +97,7 @@ async function checks(root){
  root.append(btn('أعد الفحص',()=>checks(root)));
 }
 
-export async function renderPC(out,data,scroll,openApps){
+export async function renderPC(out,data,scroll,openApps,announce=()=>{}){
  out.textContent=data.text;
  if(data.failed)out.classList.add('error');
  if(data.metrics){
@@ -108,13 +108,17 @@ export async function renderPC(out,data,scroll,openApps){
    out.append(grid)
  }
  if(data.apps)out.append(btn('البحث في البرامج',openApps));
- if(!data.choices){scroll();return}
+ if(!data.choices){
+   const details=data.metrics?.map(([name,value])=>name+' '+value).join('. ');
+   announce(details?data.text+'. '+details:data.text);
+   scroll();return
+ }
  const box=el('div',null,'pc-plans');out.parentElement.append(box);
  let used=false;
  const cancel=async()=>{
   if(used)return;
   used=true;box.remove();out.textContent='ألغيت الطلب قبل التنفيذ.';
-  await api('pc/cancel',{token:data.token});
+  await api('pc/cancel',{token:data.token});announce(out.textContent);
  };
  const run=async(index,phrase)=>{
    if(used)return;used=true;
@@ -128,10 +132,15 @@ export async function renderPC(out,data,scroll,openApps){
       item.append(el('small',steps[i]),el('div',result.text,result.ok?'pc-ok':'pc-error'));box.append(item);
     });
     if(r.skipped)box.append(el('p','خطوات لم تنفذ · '+r.skipped));
-   }catch(e){out.textContent=e.message+' راجع الجهاز قبل إعادة الطلب.';out.classList.add('error')}
+    const level=r.results.findLast(v=>v.ok&&v.text?.startsWith('مستوى الصوت '));
+    if(!level||!(/مكتوم| 0%/.test(level.text))){
+      announce(r.skipped||r.results.some(v=>!v.ok)?out.textContent:level?.text||'تم تنفيذ الطلب.');
+    }
+   }catch(e){out.textContent=e.message+' راجع الجهاز قبل إعادة الطلب.';out.classList.add('error');announce('تعذّر تأكيد التنفيذ. راجع الجهاز قبل إعادة الطلب.')}
    scroll();
  };
  if(data.quick){await run(0,'');return}
+ announce('راجع الطلب على الشاشة قبل التنفيذ.');
  data.choices.forEach((choice,index)=>{
    const card=el('div',null,'pc-card');
    choice.steps.forEach((title,i)=>card.append(el('div',(choice.steps.length>1?(i+1)+' · ':'')+title,'pc-title')));

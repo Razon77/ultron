@@ -46,8 +46,9 @@ export async function api(path,body,options={}){
   r=await fetch('/v1/ultron/'+(path.startsWith('accounts')?'':'desk/')+path,{method:body===undefined?'GET':'POST',body:JSON.stringify(body),headers,cache:'no-store',redirect:'error',signal:options.signal});
  }catch(e){if(e.name==='AbortError')throw e;throw Error('تعذّر الاتصال. أعد فتح جارفيس.')}
  if(!r.ok){
-  const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:'تعذّر إكمال العملية. راجع الاتصال والصلاحيات.');
+  const d=await r.json().catch(()=>({}));const err=Error(typeof d.detail==='string'?d.detail:'تعذّر إكمال العملية. راجع الاتصال والصلاحيات.');err.status=r.status;throw err;
  }
+ if(options.audio)return r.arrayBuffer();
  if(!r.headers.get('content-type')?.includes('ndjson'))return r.json();
  const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
  let answer='',pending='',complete=false;
