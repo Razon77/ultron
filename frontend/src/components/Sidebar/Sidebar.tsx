@@ -233,7 +233,7 @@ export function Sidebar() {
                       className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full"
                       style={{
                         background: 'var(--color-accent)',
-                        boxShadow: '0 0 8px var(--color-accent-glow)',
+                        
                       }}
                     />
                   )}

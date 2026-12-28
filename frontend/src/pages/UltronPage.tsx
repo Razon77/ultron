@@ -2800,20 +2800,20 @@ function Meter({ label, pct, value, spark, mini, warn = 'high' }: { label: strin
 }
 
 const CSS = `
-.jv{/* crimson-black, hue 22. Only live state is red: lamps, the active mode, focus, send. */--void:#030101;--bg:#0a0404;--surface:#170908;--surface-2:#230f0f;--acc-deep:#8f1423;--on-acc:#060202;--faint:#8e7371;--hair:rgb(255 236 233/.09);--hair-2:rgb(255 236 233/.18);--hi:inset 0 1px 0 rgb(255 255 255/.06);--glass:rgb(16 6 6/.86);--blur:blur(12px) saturate(110%);--ease-out:cubic-bezier(.23,1,.32,1);--ease-drawer:cubic-bezier(.32,.72,0,1);--brut:4px 4px 0 var(--text);
-  --panel:var(--glass);--line:var(--hair);--text:#f5e8e7;--muted:#c3a19f;color-scheme:dark;
+.jv{/* Black, greys, white and one crimson. Glow lives only in the orb and the hologram.
+   Glass follows Apple HIG Materials: Liquid Glass (--lg) for the functional layer (controls),
+   a thick standard material (--mat) for the content layer (transcript, system, feed). */--void:#000;--bg:#000;--surface:#0f0f0f;--surface-2:#1a1a1a;--on-acc:#000;--faint:#7c7c7c;--hair:rgb(255 255 255/.10);--hair-2:rgb(255 255 255/.18);--mat:rgb(12 12 12/.80);--mat-blur:blur(28px) saturate(120%);--lg:rgb(24 24 24/.50);--lg-blur:blur(18px) saturate(140%) brightness(.92);--lg-edge:inset 0 1px 0 rgb(255 255 255/.16),inset 0 0 0 1px rgb(255 255 255/.10);--glass:var(--mat);--blur:var(--mat-blur);--ease-out:cubic-bezier(.23,1,.32,1);--ease-drawer:cubic-bezier(.32,.72,0,1);--brut:4px 4px 0 var(--text);
+  --panel:var(--mat);--line:var(--hair);--text:#f5f5f5;--muted:#a6a6a6;color-scheme:dark;
   position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden;color:var(--text);
-  background:radial-gradient(ellipse at 50% 45%,var(--surface) 0%,var(--bg) 52%,var(--void) 100%);
+  background:var(--bg);
   font:15px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .jv *{box-sizing:border-box}
-.jv-grid{display:none;
-  background-image:linear-gradient(color-mix(in srgb,var(--acc) 6%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--acc) 6%,transparent) 1px,transparent 1px);
-  background-size:56px 56px;mask-image:radial-gradient(ellipse at center,#000 25%,transparent 75%)}
+.jv-grid{display:none}
 .jv-deps{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font:12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 .jv-deps span{white-space:nowrap}
 .jv-deps .ok{color:var(--acc)}
 .jv-deps .off{color:var(--muted);opacity:.8}
-.jv-deps .bad{color:#fc8642}
+.jv-deps .bad{color:var(--acc)}
 .jv-support{width:min(860px,calc(100% - 32px));max-height:calc(100% - 32px);overflow-y:auto;gap:10px;padding:18px 24px;color:var(--text);text-align:center}
 .jv-support-top{display:flex;justify-content:space-between;align-items:center;text-align:left}.jv-support-top small{font:500 12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 
@@ -2847,8 +2847,8 @@ const CSS = `
 .jv-clock small{font:12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 /* Blue keeps "this PC answers" distinct from the accent red used for actions;
    green is a reachable cloud, amber is both (cloud first, local behind it). */
-.jv-icon{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--hair);border-radius:10px;background:transparent;color:var(--text);cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .12s var(--ease-out)}
-@media (hover:hover) and (pointer:fine){.jv-icon:hover:not(:disabled){background:rgb(255 255 255/.06);border-color:var(--hair-2)}}.jv-icon:active:not(:disabled){transform:scale(.96)}
+.jv-icon{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:22px;background:var(--lg);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);color:var(--text);cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .12s var(--ease-out)}
+@media (hover:hover) and (pointer:fine){.jv-icon:hover:not(:disabled){background:rgb(44 44 44/.62)}}.jv-icon:active:not(:disabled){transform:scale(.96)}
 .jv-icon:disabled{opacity:.4;cursor:default}
 .jv :focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .jv-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 24px}
@@ -2859,17 +2859,17 @@ const CSS = `
    the core overflows its stage upwards and the message must still be the thing on top.
    Amber, not red: nothing has been lost yet. */
 .jv-dead{position:relative;z-index:5;flex:none;align-self:center;margin:2px 24px 0;max-width:min(680px,calc(100% - 48px));
-  padding:9px 14px;border:1px solid color-mix(in srgb,#f0b429 55%,transparent);border-radius:10px;
-  background:color-mix(in srgb,#f0b429 14%,var(--surface));color:var(--text);font-size:13px;text-align:center}
-.jv-dead b{color:#f0b429}
+  padding:8px 16px;border:1px solid var(--hair-2);border-left:2px solid var(--acc);border-radius:10px;
+  background:var(--surface);color:var(--text);font-size:13px;text-align:center}
+.jv-dead b{color:var(--text)}
 .jv-dead code{margin-left:4px;padding:1px 5px;border-radius:5px;background:rgba(0,0,0,.35);font:12px "Cascadia Mono",Consolas,monospace}
-.jv-panel{display:flex;flex-direction:column;min-height:0;padding:16px;border:1px solid var(--hair);border-radius:16px;background:var(--glass);box-shadow:var(--hi);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);position:relative;transition:border-color .15s ease}
+.jv-panel{display:flex;flex-direction:column;min-height:0;padding:16px;border:1px solid var(--hair);border-radius:20px;background:var(--mat);-webkit-backdrop-filter:var(--mat-blur);backdrop-filter:var(--mat-blur);position:relative;transition:border-color .15s ease}
 .jv-panel::before,.jv-panel::after{content:none}
 .jv-panel h2{margin:0 0 12px;font:600 13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 .jv-log{position:absolute;top:8px;left:24px;width:min(340px,27vw);max-height:calc(100% - 16px)}
-.jv-right{position:absolute;top:8px;right:24px;bottom:8px;width:min(320px,26vw);display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:8px;mask-image:linear-gradient(#000 calc(100% - 24px),transparent)}
+.jv-right{position:absolute;top:8px;right:24px;bottom:8px;width:min(320px,26vw);display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:8px;}
 .jv-right>.jv-panel{flex:none}
-.jv-log-body{overflow-y:auto;display:flex;flex-direction:column;gap:16px;padding:8px 8px 0 0;-webkit-mask-image:linear-gradient(transparent,#000 16px);mask-image:linear-gradient(transparent,#000 16px);scrollbar-width:thin;scrollbar-color:var(--hair-2) transparent}
+.jv-log-body{overflow-y:auto;display:flex;flex-direction:column;gap:16px;padding:8px 8px 0 0;scrollbar-width:thin;scrollbar-color:var(--hair-2) transparent}
 .jv-line{flex:none;margin:0;font-size:15px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .jv-line b{display:block;margin-bottom:4px;font:600 12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 .jv-ultron{color:var(--text);padding-left:12px;border-left:2px solid var(--hair-2)}.jv-ultron b{color:var(--text)}
@@ -2888,11 +2888,11 @@ const CSS = `
 .jv-find-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jv-find-target{color:var(--muted);font:12px/1.4 "Cascadia Mono",Consolas,monospace;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jv-sev-dot{width:8px;height:8px;border-radius:50%;background:currentColor}
-.jv-sev-critical{color:#ff3b3b}
-.jv-sev-high{color:#ff6b3d}
-.jv-sev-medium{color:#ffb13d}
-.jv-sev-low{color:#ffe14d}
-.jv-sev-info{color:#8fb9c9}
+.jv-sev-critical{color:var(--acc)}
+.jv-sev-high{color:var(--acc)}
+.jv-sev-medium{color:var(--text)}
+.jv-sev-low{color:var(--muted)}
+.jv-sev-info{color:var(--faint)}
 .jv-core-wrap{display:flex;flex-direction:column;align-items:center;gap:14px}
 .jv-core{position:relative;width:min(56vh,46vw,520px);aspect-ratio:1;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
 .jv-rings{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--acc);overflow:visible;pointer-events:none}
@@ -2900,8 +2900,8 @@ const CSS = `
 .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
 .jv-humanoid{position:absolute;inset:0;z-index:0;pointer-events:none}
 .jv-mode-pills{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-.jv-vis-pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--hair-2);background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);color:var(--text);font:500 14px/1.4 inherit;cursor:pointer;transition:background-color .15s ease,border-color .15s ease,transform .16s var(--ease-out),box-shadow .16s var(--ease-out)}
-@media (hover:hover) and (pointer:fine){.jv-vis-pill:not(.jv-on):hover{background:rgb(40 20 20/.9);border-color:rgb(255 236 233/.28)}}.jv-vis-pill:not(.jv-on):active{transform:scale(.97)}.jv-vis-pill.jv-on{background:var(--acc);color:var(--on-acc);border:2px solid var(--text);border-radius:4px;font-weight:600;box-shadow:var(--brut);-webkit-backdrop-filter:none;backdrop-filter:none}.jv-vis-pill.jv-on:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--text);transition-duration:.1s}
+.jv-vis-pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:22px;border:0;background:var(--lg);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);color:var(--text);font:500 14px/1.4 inherit;cursor:pointer;transition:background-color .15s ease,border-color .15s ease,transform .16s var(--ease-out),box-shadow .16s var(--ease-out)}
+@media (hover:hover) and (pointer:fine){.jv-vis-pill:not(.jv-on):hover{background:rgb(44 44 44/.62)}}.jv-vis-pill:not(.jv-on):active{transform:scale(.97)}.jv-vis-pill.jv-on{background:var(--acc);color:var(--on-acc);border:2px solid var(--text);border-radius:4px;font-weight:600;box-shadow:var(--brut);-webkit-backdrop-filter:none;backdrop-filter:none}.jv-vis-pill.jv-on:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--text);transition-duration:.1s}
 .jv .jv-icon-on{color:var(--on-acc);background:var(--acc);border:2px solid var(--text);border-radius:4px;box-shadow:3px 3px 0 var(--text)}
 .jv-vision-full{background:transparent}
 .jv-vision-full .jv-grid,.jv-vision-full .jv-humanoid{display:none}
@@ -2915,7 +2915,7 @@ const CSS = `
 .jv-vision-mini>:not(.jv-vis){display:none!important}
 .jv-captions{z-index:2;width:min(760px,86vw);display:flex;flex-direction:column;gap:6px;align-items:center;
   pointer-events:none;text-align:center}
-.jv-cap{margin:0;padding:8px 16px;border-radius:12px;background:rgb(10 4 4/.78);color:var(--text);font-size:17px;line-height:1.4;
+.jv-cap{margin:0;padding:8px 16px;border-radius:12px;background:rgb(0 0 0/.72);color:var(--text);font-size:17px;line-height:1.4;
   max-height:5.6em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 .jv-cap-user{font-size:14px;color:var(--muted)}
 .jv-humanoid iframe{width:100%;height:100%;border:0;display:block}
@@ -2949,7 +2949,7 @@ const CSS = `
 .jv-meter:has(svg) .jv-track{height:24px;background:rgb(255 255 255/.04)}
 .jv-meter:has(svg) .jv-track::before{display:none}
 .jv-track svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--muted);stroke-width:1.2;vector-effect:non-scaling-stroke}
-.jv-hot b{color:#ffcf6b}
+.jv-hot b{color:var(--text)}
 .jv-health{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)}
 .jv-health .jv-meters{grid-template-columns:1fr;gap:6px}
 .jv-health .jv-meter{grid-template-columns:92px 1fr 36px;align-items:center;gap:8px}
@@ -2961,19 +2961,19 @@ const CSS = `
 .jv-ring svg{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke-width:6}
 .jv-ring .bg{stroke:rgb(255 255 255/.08)}
 .jv-ring .fg{stroke:var(--muted);stroke-linecap:round;transition:stroke-dasharray .3s var(--ease-out)}
-.jv-ring.jv-hot .fg{stroke:#ffb13d}
+.jv-ring.jv-hot .fg{stroke:var(--acc)}
 .jv-ring b{font:500 16px/1 "Cascadia Mono",Consolas,monospace;color:var(--text);font-variant-numeric:tabular-nums}
 .jv-ring small{font-size:12px;color:var(--muted)}
 .jv-ring span{font:12px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}
 .jv-checks{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;max-height:190px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .jv-checks li{display:flex;gap:8px;align-items:center;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:jv-fade .15s var(--ease-out)}
-.jv-checks li span{flex:none;width:14px;height:14px;display:grid;place-items:center;border-radius:50%;font-size:9px;color:#06110a;background:#5fe08a}
+.jv-checks li span{flex:none;width:14px;height:14px;display:grid;place-items:center;border-radius:50%;font-size:9px;color:#000;background:var(--text)}
 .jv-checks li.bad{color:var(--text)}
-.jv-checks li.bad span{background:#fc8642;color:var(--on-acc)}
-.jv-test-passed{color:#5fe08a}
+.jv-checks li.bad span{background:var(--acc);color:#000}
+.jv-test-passed{color:var(--text)}
 .jv-now .jv-sum{display:flex;align-items:center;gap:7px;color:var(--text)}
 .jv-pulse{flex:none;width:8px;height:8px;border-radius:50%;background:var(--faint)}
-.jv-pulse-listening,.jv-pulse-thinking,.jv-pulse-speaking{background:var(--acc);box-shadow:0 0 6px var(--acc);animation:jv-blink 1.2s ease-in-out infinite}
+.jv-pulse-listening,.jv-pulse-thinking,.jv-pulse-speaking{background:var(--acc);animation:jv-blink 1.2s ease-in-out infinite}
 @keyframes jv-blink{50%{opacity:.4}}
 .jv-activity{margin:0 0 12px;padding:8px 12px;border-left:2px solid var(--acc);background:rgb(255 255 255/.03);font-size:13px;line-height:1.5}
 .jv-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;max-height:208px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--hair-2) transparent}
@@ -2981,14 +2981,14 @@ const CSS = `
 .jv-feed b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 13px/1.4 inherit;color:var(--text)}.jv-feed b::first-letter{text-transform:uppercase}
 .jv-feed time{font:12px/1.4 "Cascadia Mono",Consolas,monospace;color:var(--muted);font-variant-numeric:tabular-nums}
 .jv-feed span{grid-column:1/-1;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jv-test-failed{color:#ff6b6b}
+.jv-test-failed{color:var(--acc)}
 
-.jv-hot .jv-track::before{background:#ffb13d}
+.jv-hot .jv-track::before{background:var(--acc)}
 .jv-mini{display:flex;flex-direction:column;gap:4px;width:44px}
 .jv-mini i{font:12px/1 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-style:normal;color:var(--muted)}
 .jv-mini b{position:relative;height:4px;border-radius:2px;background:rgb(255 255 255/.08);overflow:hidden}
 .jv-mini b::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);background:var(--muted);transition:width .25s var(--ease-out)}
-.jv-hot.jv-mini b::before{background:#ffb13d}
+.jv-hot.jv-mini b::before{background:var(--acc)}
 .jv-folded{padding:12px 16px}
 @media (hover:hover) and (pointer:fine){.jv-folded:hover{border-color:var(--hair-2)}}
 .jv-listening .r1,.jv-speaking .r1{animation:jv-rot 120s linear infinite}
@@ -3003,10 +3003,10 @@ const CSS = `
 .jv-rings{transition:opacity .25s var(--ease-out);opacity:.22}
 .jv-status{display:flex;align-items:center;gap:8px;font:500 14px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--muted)}.jv-listening .jv-status,.jv-thinking .jv-status,.jv-speaking .jv-status{color:var(--text)}
 .jv-live{min-height:1.6em;max-width:min(560px,80vw);margin:0;text-align:center;font-size:17px;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.jv-dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}.jv-listening .jv-dot,.jv-thinking .jv-dot,.jv-speaking .jv-dot{background:var(--acc);box-shadow:0 0 6px var(--acc)}
+.jv-dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}.jv-listening .jv-dot,.jv-thinking .jv-dot,.jv-speaking .jv-dot{background:var(--acc)}
 .jv-listening .jv-dot,.jv-speaking .jv-dot{animation:jv-blink 1.2s ease-in-out infinite}
-.jv-bar{position:relative;display:flex;gap:8px;align-items:center;width:min(760px,calc(100% - 32px));margin:0 auto calc(24px + env(safe-area-inset-bottom,0px));padding:8px;border:1px solid var(--hair-2);border-radius:16px;background:var(--glass);box-shadow:var(--hi);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);transition:border-color .15s ease}
-.jv-tools{position:absolute;bottom:calc(100% + 8px);left:0;right:0;max-height:min(420px,50dvh);overflow-y:auto;padding:12px 16px;border:1px solid var(--hair-2);border-radius:16px;background:var(--surface);z-index:9;text-align:left}
+.jv-bar{position:relative;display:flex;gap:8px;align-items:center;width:min(760px,calc(100% - 32px));margin:0 auto calc(24px + env(safe-area-inset-bottom,0px));padding:8px;border:0;border-radius:32px;background:var(--lg);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);transition:box-shadow .15s ease}
+.jv-tools{position:absolute;bottom:calc(100% + 8px);left:0;right:0;max-height:min(420px,50dvh);overflow-y:auto;padding:12px 16px;border:0;border-radius:24px;background:rgb(16 16 16/.86);box-shadow:var(--lg-edge);-webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);z-index:9;text-align:left}
 .jv-tools h3{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--muted)}
 .jv-tools section>div{display:flex;align-items:center;gap:10px}
 .jv-tools section>div>button{flex:1;min-width:0;display:flex;gap:12px;align-items:baseline;min-height:40px;padding:8px;border:0;border-radius:8px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
@@ -3018,11 +3018,11 @@ const CSS = `
 .jv-bar input{flex:1;min-width:0;height:44px;padding:0 12px;border:0;background:transparent;color:var(--text);font:16px/1 inherit}
 .jv-bar input::placeholder{color:var(--muted)}
 .jv-bar input:focus-visible{outline:none}
-.jv-bar:focus-within{border-color:rgb(255 236 233/.4)}
-.jv-mic{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;border:1px solid var(--hair);background:transparent;color:var(--muted);cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .16s var(--ease-out),box-shadow .16s var(--ease-out)}
+.jv-bar:focus-within{box-shadow:inset 0 1px 0 rgb(255 255 255/.16),inset 0 0 0 1px rgb(255 255 255/.4)}
+.jv-mic{display:grid;place-items:center;width:48px;height:48px;border-radius:24px;border:0;background:rgb(255 255 255/.06);color:var(--muted);cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .16s var(--ease-out),box-shadow .16s var(--ease-out)}
 .jv-mic.on{background:var(--acc);color:var(--on-acc);border:2px solid var(--text);border-radius:4px;box-shadow:3px 3px 0 var(--text)}.jv-mic.on:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--text);transition-duration:.1s}.jv-mic:not(.on):active{transform:scale(.96)}
 .jv-scrim{position:fixed;inset:0;background:rgb(0 0 0/.5);display:flex;justify-content:flex-end;z-index:10;animation:jv-fade .2s var(--ease-out)}
-.jv-drawer{width:min(380px,100%);height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:20px;padding:24px;background:rgb(16 6 6/.9);-webkit-backdrop-filter:blur(20px) saturate(110%);backdrop-filter:blur(20px) saturate(110%);border-left:1px solid var(--hair-2);animation:jv-slide .28s var(--ease-drawer)}
+.jv-drawer{width:min(380px,100%);height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:20px;padding:24px;background:rgb(14 14 14/.88);-webkit-backdrop-filter:var(--mat-blur);backdrop-filter:var(--mat-blur);border-left:1px solid var(--hair-2);animation:jv-slide .28s var(--ease-drawer)}
 .jv-drawer-head{display:flex;justify-content:space-between;align-items:center}
 .jv-actions{width:min(520px,100%)}
 .jv-actions ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
@@ -3070,7 +3070,7 @@ const CSS = `
 .jv-voice li{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;border:1px solid var(--hair);border-radius:10px}
 .jv-voice li.next{border-color:var(--hair-2)}
 .jv-voice li.rec{border-color:var(--acc)}
-.jv-voice li.ok .jv-icon{color:#4ade80}
+.jv-voice li.ok .jv-icon{color:var(--text)}
 .jv-tip{position:relative;display:inline-flex}
 .jv-tip-bubble{position:absolute;z-index:60;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%) translateY(4px);width:max-content;max-width:260px;padding:8px 12px;border:1px solid var(--hair-2);border-radius:9px;background:var(--surface);color:var(--text);font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-weight:400;letter-spacing:0;text-transform:none;text-align:left;white-space:normal;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .15s ease,transform .15s ease,visibility .15s;box-shadow:0 8px 26px rgba(0,0,0,.55)}
 .jv-tip:hover>.jv-tip-bubble,.jv-tip:has(:focus-visible)>.jv-tip-bubble{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
@@ -3112,6 +3112,6 @@ const CSS = `
   .jv-chev,.jv-body,.jv-track::before,.jv-mini b::before,.jv-ring .fg{transition:none}
   .jv-vis-pill.jv-on:active,.jv-mic.on:active{transform:none}
 }
-@media (prefers-reduced-transparency:reduce){.jv{--glass:rgb(16 6 6/.97)}.jv-panel,.jv-bar,.jv-vis-pill,.jv-drawer{-webkit-backdrop-filter:none;backdrop-filter:none}}
-@media (prefers-contrast:more){.jv{--hair:rgb(255 236 233/.3);--hair-2:rgb(255 236 233/.45);--glass:rgb(16 6 6/.97);--muted:#e2cbc9}}
+@media (prefers-reduced-transparency:reduce){.jv{--mat:#0f0f0f;--lg:#1a1a1a}.jv-panel,.jv-bar,.jv-vis-pill,.jv-icon,.jv-tools,.jv-drawer{-webkit-backdrop-filter:none;backdrop-filter:none}.jv-drawer{background:#0f0f0f}}
+@media (prefers-contrast:more){.jv{--hair:rgb(255 255 255/.32);--hair-2:rgb(255 255 255/.48);--mat:#0f0f0f;--lg:#1a1a1a;--muted:#d4d4d4;--lg-edge:inset 0 0 0 1px rgb(255 255 255/.5)}}
 `;
