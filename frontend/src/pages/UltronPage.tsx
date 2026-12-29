@@ -15,6 +15,7 @@ import { SupportBill } from '../components/SupportBill';
 import { tipDue, tipShown } from '../lib/supportStats';
 import { finishedPauseMs, firstClause, oneAtATime, onlyEnglish, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from '../lib/utterance';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
+import { cleanName, DEFAULT_NAME, NAME_MAX, renamed, typedName, wakeName, wakeWords, wordmark } from '../lib/assistantName';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
@@ -100,6 +101,7 @@ export type Settings = {
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
+  name: string; // what Ultron is called: on screen, in its replies and as the wake word
 };
 
 const DEFAULTS: Settings = {
@@ -121,6 +123,7 @@ const DEFAULTS: Settings = {
   bargeIn: true,
   look: 'orb',
   orb: 'neural',
+  name: DEFAULT_NAME,
 };
 
 const LOCAL_MODEL = 'qwen3.5:2b'; // "Local only" in the settings; localModel() has the real name
@@ -170,6 +173,7 @@ function loadSettings(): Settings {
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
     if (!HAS_BROWSER_VOICE && !onNativePhone() && saved.engine === 'browser') saved.engine = 'ultron'; // it would be silent
+    if ('name' in saved) saved.name = cleanName(saved.name);
     return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;
@@ -177,7 +181,9 @@ function loadSettings(): Settings {
 }
 
 /** brief: for Gemma on the phone, which reads its rules slowly and has no PC setup to explain. */
-function systemPrompt(s: Settings, brief = false): string {
+export function systemPrompt(s: Settings, brief = false): string {
+  const name = cleanName(s.name);
+  const own = name !== DEFAULT_NAME; // Settings -> Name; the default prompt is unchanged
   const length =
     s.replyStyle === 'short'
       ? 'Reply in one to three short spoken sentences.'
@@ -185,16 +191,17 @@ function systemPrompt(s: Settings, brief = false): string {
   const language = replyLanguage(s.lang, brief);
   if (brief)
     return (
-      'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
-      'Asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
+      `You are ${name}, a calm, precise personal AI assistant speaking out loud. ` +
+      `Asked who you are or who made you, say exactly: I am ${name}, an Artificial Intelligence created by your creator. Never call yourself ${own ? 'Ultron or ' : ''}Gemma. ` +
       `${language} ${length} No markdown, lists or emoji. ` +
       (s.callMe ? `Call the user "${s.callMe}" sometimes. ` : '') +
       `It is ${new Date().toLocaleString()}.`
     );
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
+    `Your name is ${name}: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ` +
+    (own ? 'Never call yourself Ultron. ' : '') +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
-    'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
+    `If asked who you are or who made you, say exactly: I am ${name}, an Artificial Intelligence created by your creator. ` +
     // Without this it gave that line to every question about OmniRoute, models or speed.
     'Questions about your setup are not that question: say plainly that you run on free cloud models through OmniRoute, ' +
     'and if asked for something you have no tool for (like testing model speeds), say so in one sentence. ' +
@@ -205,9 +212,9 @@ function systemPrompt(s: Settings, brief = false): string {
   );
 }
 
-function cleanForSpeech(text: string, creator = ''): string {
+export function cleanForSpeech(text: string, creator = '', name = DEFAULT_NAME): string {
   const by = creator ? `created by ${creator}` : 'created by my creator';
-  return text
+  return renamed(text
     .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
     // ponytail: Nemotron ignores persona prompts (verified against NVIDIA's API
     // directly), so rename it in the output. Swap models if this ever leaks.
@@ -221,7 +228,7 @@ function cleanForSpeech(text: string, creator = ''): string {
     .replace(/[*_#`>~]/g, '')
     .replace(/\[(.*?)\]\(.*?\)/g, '$1')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim(), name); // the chosen name in its own "I am Ultron" lines
 }
 
 /** Yields content deltas (and the serving model) from an OpenAI-style SSE stream. */
@@ -683,6 +690,28 @@ export function UltronPage() {
       }
       return next;
     });
+
+  // Settings -> Name is kept on the PC too, for its brain, the desktop voice and Telegram.
+  const saveName = (n: string) =>
+    void fetch(hub() + '/v1/ultron/persona', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name: n }),
+    }).catch(() => undefined);
+  useEffect(() => {
+    if (onPhone() && !isSynced()) return;
+    fetch(hub() + '/v1/ultron/persona', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const mine = cleanName(settingsRef.current.name);
+        const pc = cleanName(d?.name);
+        if (!d || pc === mine) return;
+        if (mine === DEFAULT_NAME) update({ name: pc }); // renamed on another screen
+        else saveName(mine); // renamed here while the PC was away
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Ultron's look (orb or humanoid) is saved on the server, so a voice command, this panel and the
   // Settings page agree. It is kept apart from the orb settings: switching must not restart the mic loop.
@@ -1168,7 +1197,7 @@ export function UltronPage() {
       // Nemotron otherwise falls back to "I'm a model trained by NVIDIA".
       const persona = [
         { role: 'user', content: 'Who are you, and are you Nemotron or made by NVIDIA?' },
-        { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
+        { role: 'assistant', content: `I am ${cleanName(s.name)}, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
       const looked = onNativePhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
@@ -1182,7 +1211,7 @@ export function UltronPage() {
       // Phone away from the PC: no PC voice, so Android's own (playBrowser -> native).
       const engine = isSynced() ? s.engine : 'browser';
       const speak = (sentence: string) => {
-        const clean = cleanForSpeech(sentence, s.creator);
+        const clean = cleanForSpeech(sentence, s.creator, cleanName(s.name));
         if (!/[a-z0-9\u0900-\u097f]/i.test(clean)) return; // Hindi-only sentences are speech too
         const audio =
           engine === 'kokoro'
@@ -1258,7 +1287,7 @@ export function UltronPage() {
           setLook(to);
           full = pending = LOOK_SAID[to];
         }
-        const shown = cleanForSpeech(onPhone() ? full.replace(/\[[^\]]*$/, '') : full, s.creator);
+        const shown = cleanForSpeech(onPhone() ? full.replace(/\[[^\]]*$/, '') : full, s.creator, cleanName(s.name));
         spokenRef.current = shown;
         replyRef.current = cleanForSpeech(full);
         setLog((l) => [...l.slice(0, -1), { role: 'ultron', text: shown }]);
@@ -1403,7 +1432,7 @@ export function UltronPage() {
       }
       // Saved before it is spoken: a reply you stop listening to stays in the chat.
       if (full && onPhone()) {
-        const reply = cleanForSpeech(full, s.creator);
+        const reply = cleanForSpeech(full, s.creator, cleanName(s.name));
         keepChats(() => saveTurn(chat, text, reply));
         if (chat === MAIN) void logTurn(text, reply); // the PC shares this one; the others stay on the phone
       }
@@ -1415,7 +1444,7 @@ export function UltronPage() {
       orbRef.current.effort = 'easy';
       // History goes back to the cloud, so store it without the creator's name.
       historyRef.current.push({ role: 'assistant', content: cleanForSpeech(full) });
-      if (full && !onPhone()) void logTurn(text, cleanForSpeech(full, s.creator)); // PC and phone share it
+      if (full && !onPhone()) void logTurn(text, cleanForSpeech(full, s.creator, cleanName(s.name))); // PC and phone share it
       awakeRef.current = Date.now() + FOLLOW_UP_MS;
       markSpoke();
       setAwakeUntil(awakeRef.current);
@@ -1430,7 +1459,7 @@ export function UltronPage() {
     async (text: string) => {
       const runId = ++runIdRef.current;
       const s = settingsRef.current;
-      const shown = cleanForSpeech(text, s.creator);
+      const shown = cleanForSpeech(text, s.creator, cleanName(s.name));
       say({ role: 'ultron', text: shown });
       spokenRef.current = shown;
       go('speaking');
@@ -1508,14 +1537,15 @@ export function UltronPage() {
       // Whisper hallucinates short filler on near-silence; ignore it.
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
-        // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        // Settings -> Name: the chosen name, with Ultron's spellings kept as a backup.
+        const name = cleanName(settingsRef.current.name);
+        const WAKE = wakeWords(name);
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
-        if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
+        if (!awake && !WAKE.heard.test(said)) return ignore(`no “${wakeName(name)}” wake word — turn it off in Settings to talk freely`);
         if (!awake) orbBeat('wakeAt');
-        said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
+        said = said.replace(WAKE.strip, '') || 'Yes?';
       }
       await respond(said, true);
     },
@@ -1948,12 +1978,15 @@ export function UltronPage() {
 
   // ------------------------------------------------------------------- view
   const accent = ACCENTS[settings.accent].c;
+  const name = cleanName(settings.name); // Settings -> Name
+  const mark = wordmark(name);
+  const brand = <div className={mark.long ? 'jv-brand jv-brand-long' : 'jv-brand'}>{mark.text}</div>;
   const listening = (!!streamRef.current || phoneEarsRef.current) && phase !== 'idle';
   const statusText = {
     idle: 'Standby',
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
-        ? 'Listening for “Ultron”'
+        ? `Listening for “${wakeName(name)}”`
         : settings.wakeWord
           ? `Listening · follow-up ${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s`
           : 'Listening',
@@ -1992,7 +2025,7 @@ export function UltronPage() {
       <div className="jv-grid" aria-hidden />
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
-        <div className="jv-brand">U·L·T·R·O·N</div>
+        {brand}
         <div className="jv-sub">Open Ultron · by Nitish</div>
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
@@ -2066,7 +2099,7 @@ export function UltronPage() {
       <>
       <header className="jv-top">
         <div>
-          <div className="jv-brand">U·L·T·R·O·N</div>
+          {brand}
           <div className="jv-sub">
             {link === 'pc' ? 'Neural interface · online' : link === 'synced' ? 'Phone · linked to PC' : 'Phone · standalone'}
           </div>
@@ -2152,10 +2185,10 @@ export function UltronPage() {
             {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
           </p>
           <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
-            {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
+            {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord, wakeName(name))}</p>}
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? name : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
@@ -2404,7 +2437,7 @@ export function UltronPage() {
             ))}
           </div>
         )}
-        <label className="sr-only" htmlFor="jv-input">Message Ultron</label>
+        <label className="sr-only" htmlFor="jv-input">Message {name}</label>
         <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
         <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
           <Send size={18} />
@@ -2646,7 +2679,27 @@ export function UltronPage() {
             </label>
 
             <label>
-              Ultron calls you
+              Name
+              <input
+                value={settings.name}
+                maxLength={NAME_MAX}
+                onChange={(e) => update({ name: typedName(e.target.value) })}
+                onBlur={() => {
+                  const n = cleanName(settings.name);
+                  if (n !== settings.name) update({ name: n });
+                  saveName(n);
+                }}
+                placeholder={DEFAULT_NAME}
+              />
+              <small className="jv-hint">
+                {wakeName(name) !== name
+                  ? 'Too short to wake on: say “Ultron” instead.'
+                  : 'Shown in the corner, used in replies and as the wake word. “Ultron” still wakes it too.'}
+              </small>
+            </label>
+
+            <label>
+              {name} calls you
               <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
             </label>
 
@@ -2679,10 +2732,10 @@ export function UltronPage() {
               <span>Hands-free (start listening automatically without pressing Space)</span>
             </label>
             <label className="jv-check">
-              <Tip text="Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.">
+              <Tip text={`Only start listening when you say “${wakeName(name)}”. Follow-up questions within 30 seconds don’t need it again.`}>
                 <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
               </Tip>
-              <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
+              <span>Say “{wakeName(name)}” to start (follow-ups within 30 s don’t need it)</span>
             </label>
 
             <fieldset>
@@ -2975,6 +3028,7 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){.jv-splash{display:none}}
 .jv-top{position:relative;display:flex;justify-content:space-between;align-items:center;padding:18px 24px}
 .jv-brand{font:600 20px/1 "Cascadia Mono",Consolas,ui-monospace,monospace;letter-spacing:.42em;color:var(--acc);text-shadow:0 0 14px color-mix(in srgb,var(--acc) 60%,transparent)}
+.jv-brand-long{letter-spacing:.18em;max-width:min(46vw,420px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jv-sub{margin-top:6px;font:12px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 .jv-top-right{display:flex;align-items:center;gap:10px}
 .jv-clock{display:flex;flex-direction:column;align-items:flex-end;margin-right:8px;font-family:"Cascadia Mono",Consolas,monospace}

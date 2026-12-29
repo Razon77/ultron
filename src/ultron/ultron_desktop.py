@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import first_run, voice_id
+from ultron import assistant_name, first_run, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -85,6 +85,24 @@ _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", r
 _WAKE_ANY = re.compile(
     r"\b" + _ULTRON + r"\b", re.I
 )  # detection: "Ultron" anywhere in the burst
+
+
+def _wake() -> tuple[re.Pattern, re.Pattern, str]:
+    """(prefix, anywhere, Whisper hotword) for the name chosen in Settings -> Name,
+    with Ultron's spellings kept as a backup. With the default name, or one too
+    short to wake on, these are exactly _WAKE_PREFIX, _WAKE_ANY and "Ultron"."""
+    name = assistant_name.assistant_name()
+    own = assistant_name.wake_words(name)
+    if not own:
+        return _WAKE_PREFIX, _WAKE_ANY, "Ultron"
+    names = f"({own}|{_ULTRON[1:-1]})"
+    return (
+        re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + names + r"\b\W*", re.I),
+        re.compile(r"\b" + names + r"\b", re.I),
+        f"{name}, Ultron",
+    )
+
+
 _STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
@@ -617,6 +635,7 @@ def _persona(text: str) -> str:
     from ultron.engine.openai_compat_engines import OmniRouteEngine
 
     text = OmniRouteEngine._persona(text)
+    text = assistant_name.renamed(text, assistant_name.assistant_name())
     creator = os.environ.get("ULTRON_CREATOR", "").strip()
     if creator:  # swapped in on this PC only, right before speaking
         text = re.sub(
@@ -641,10 +660,14 @@ class Brain:
 
     @classmethod
     def system_prompt(cls) -> str:
+        name = assistant_name.assistant_name()  # Settings -> Name
+        system = cls.SYSTEM
+        if name != assistant_name.DEFAULT_NAME:
+            system = system.replace("You are Ultron,", f"You are {name},")
         reply_language = os.environ.get("ULTRON_REPLY_LANGUAGE", "").strip()
         if not reply_language:
-            return cls.SYSTEM
-        return f"{cls.SYSTEM} Always reply in {reply_language}, whatever language the request is in."
+            return system
+        return f"{system} Always reply in {reply_language}, whatever language the request is in."
 
     def ask(self, text: str, on_text=None) -> str:
         self.history.append({"role": "user", "content": text})
@@ -653,7 +676,8 @@ class Brain:
             {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
             {
                 "role": "assistant",
-                "content": "I am Ultron, sir, an Artificial Intelligence created by your creator.",
+                "content": f"I am {assistant_name.assistant_name()}, sir, "
+                "an Artificial Intelligence created by your creator.",
             },
             *self.history[-12:],
         ]
@@ -767,7 +791,7 @@ class Ears:
             audio,
             language="en",
             beam_size=1,
-            hotwords="Ultron",
+            hotwords=_wake()[2],
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
@@ -860,7 +884,7 @@ class Ears:
                 frames = [*pre, *frames]
                 pre.clear()
                 heard = self.burst_text(wake, audio)
-                if _WAKE_ANY.search(heard) and voice_id.is_owner(audio):
+                if _wake()[1].search(heard) and voice_id.is_owner(audio):
                     mouth.stop()
                     self.app.set_state("hearing")
                     self._hear(stream, stt, frames, noise, wake_word=True)
@@ -915,7 +939,7 @@ class Ears:
             hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
         )
         text = " ".join(seg.text for seg in segs).strip()
-        text = _WAKE_PREFIX.sub("", text).strip()
+        text = _wake()[0].sub("", text).strip()
         log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):
             if wake_word:

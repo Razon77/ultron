@@ -54,4 +54,8 @@ describe('transcriptStandbyHint', () => {
     expect(hint).toContain('Hands-free is on');
     expect(hint).toContain('Ultron');
   });
+
+  it('names the chosen wake word', () => {
+    expect(transcriptStandbyHint(true, true, 'Friday')).toContain('say “Friday”');
+  });
 });

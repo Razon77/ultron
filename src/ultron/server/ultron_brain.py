@@ -33,6 +33,14 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ultron import languages
+from ultron.assistant_name import (
+    DEFAULT_NAME,
+    NAME_MAX,
+    assistant_name,
+    renamed,
+    save_name,
+    valid_name,
+)
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
 from ultron.first_run import (
     SETUP_HINT,
@@ -743,8 +751,15 @@ def _bugbounty_enabled() -> bool:
 
 
 def _guard_prompt() -> str:
+    name = assistant_name()
     return (
-        _GUARD_INTRO
+        # Settings -> Name; with the default name the prompt is unchanged.
+        (
+            f"Your name is {name}. Call yourself {name}, never Ultron. "
+            if name != DEFAULT_NAME
+            else ""
+        )
+        + _GUARD_INTRO
         + (_GUARD_DESKTOP if desktop_control_enabled() else "")
         + _GUARD_CORE_TOOLS
         + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
@@ -823,7 +838,7 @@ def _tools(own_browser: bool = True) -> list[dict[str, Any]]:
 def persona(text: str) -> str:
     from ultron.engine.openai_compat_engines import OmniRouteEngine
 
-    return OmniRouteEngine._persona(text)
+    return renamed(OmniRouteEngine._persona(text), assistant_name())
 
 
 # The model that answered last and how fast (first word), for the HUD's System card.
@@ -2954,6 +2969,30 @@ def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str,
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"adhd": req.adhd}), encoding="utf-8")
     return {"adhd": req.adhd}
+
+
+class _Persona(BaseModel):
+    name: str = Field(..., max_length=100)
+
+
+@ultron_router.get("/v1/ultron/persona")
+def ultron_persona(request: Request) -> dict[str, str]:
+    _check(request)
+    return {"name": assistant_name()}
+
+
+@ultron_router.post("/v1/ultron/persona")
+def ultron_set_persona(req: _Persona, request: Request) -> dict[str, str]:
+    """Settings -> Name, for every place Ultron talks: HUD, desktop voice and Telegram.
+    An empty name goes back to Ultron."""
+    _check(request, json_body=True)
+    name = valid_name(req.name) if req.name.strip() else DEFAULT_NAME
+    if name is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"A name is letters, digits, spaces and . ' - only, at most {NAME_MAX} characters.",
+        )
+    return {"name": save_name(name)}
 
 
 @ultron_router.get("/v1/ultron/actions")
