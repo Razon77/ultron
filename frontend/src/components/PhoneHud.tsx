@@ -1,8 +1,8 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Orbit, PersonStanding, Play, Settings2, Square, Trash2, X } from 'lucide-react';
-import { openKeyPage } from '../lib/brain';
+import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Orbit, Pencil, PersonStanding, Play, Plus, Settings2, Square, Trash2, X } from 'lucide-react';
+import { MAIN, type Chats } from '../lib/chats';
 import { onNativePhone } from '../lib/phone';
 import { allowPilot } from '../lib/pilot';
 import type { Shared } from '../lib/share';
@@ -39,6 +39,9 @@ function greeting(name: string) {
 const TEACH = 'Let me teach you to ';
 
 /** What you taught Ultron, with every step it will do. Nothing to show: nothing on the screen. */
+/** Can Pilot run on this phone: too old, not allowed yet, or ready. */
+export type PilotCard = 'old' | 'off' | 'ready';
+
 function Lessons({ onRun }: { onRun: (name: string) => void }) {
   const [list, setList] = useState<Lesson[]>([]);
   const load = () => void lessons().then(setList);
@@ -61,9 +64,39 @@ function Lessons({ onRun }: { onRun: (name: string) => void }) {
   );
 }
 
-export function PhoneHud(p: {
-  phase: Phase;
+/** Pick, start, rename and delete a saved chat. */
+export function ChatBar(p: {
   linked: boolean;
+  chats: Chats;
+  onChat: (id: string) => void;
+  onNewChat: () => void;
+  onRenameChat: (id: string, title: string) => void;
+  onDeleteChat: (id: string) => void;
+}) {
+  const { open, list } = p.chats;
+  const title = list.find((c) => c.id === open)?.title || 'New chat';
+  const rename = () => {
+    const name = window.prompt('Name of this chat', title);
+    if (name?.trim()) p.onRenameChat(open, name);
+  };
+  const remove = () => {
+    const pc = open === MAIN && p.linked ? ' Your PC keeps its copy.' : '';
+    if (window.confirm(`Delete “${title}”? This can’t be undone.${pc}`)) p.onDeleteChat(open);
+  };
+  return (
+    <div className="ph-chats">
+      <select value={open} onChange={(e) => p.onChat(e.target.value)} aria-label="Saved chats">
+        {list.map((c) => <option key={c.id} value={c.id}>{c.title || 'New chat'}</option>)}
+      </select>
+      <button className="ph-ico" onClick={rename} aria-label="Rename this chat"><Pencil size={20} /></button>
+      <button className="ph-ico" onClick={remove} aria-label="Delete this chat"><Trash2 size={20} /></button>
+      <button className="ph-ico" onClick={p.onNewChat} aria-label="New chat"><Plus size={22} /></button>
+    </div>
+  );
+}
+
+export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
+  phase: Phase;
   local: boolean; // Gemma, on this phone, is answering
   log: Line[];
   heard: string;
@@ -73,9 +106,7 @@ export function PhoneHud(p: {
   update: boolean; // a new version is out: a dot on Settings
   vision: boolean;
   pilot: boolean;
-  pilotCard: 'old' | 'off' | 'ready' | null; // the pop-up at every switch-on
   onPilot: () => void;
-  onPilotCard: (next: 'close' | 'start' | 'coffee') => void;
   draft: string;
   orb: ReactNode;
   activity: ReactNode;
@@ -204,6 +235,7 @@ export function PhoneHud(p: {
               </div>
               <button className="ph-ico" onClick={() => p.onSheet(null)} aria-label="Close"><X size={22} /></button>
             </header>
+            {p.sheet === 'chat' && <ChatBar {...p} />}
             <div className="ph-body" ref={chatRef} role="tabpanel">
               {p.sheet === 'chat' &&
                 (log.length ? (
@@ -218,38 +250,34 @@ export function PhoneHud(p: {
         </div>
       )}
 
-      {p.pilotCard && (
-        <div className="ph-scrim" onClick={() => p.onPilotCard('close')}>
-          <section className="ph-sheet ph-pilot" role="dialog" aria-label="Pilot" onClick={(e) => e.stopPropagation()}>
-            <header>
-              <h2>Pilot is a premium feature. You get it free.</h2>
-              <button className="ph-ico" onClick={() => p.onPilotCard('close')} aria-label="Close"><X size={22} /></button>
-            </header>
-            <p>One person builds this. If it helps you, please give something back: a star costs nothing, a chai is ₹50, a coffee ₹200.</p>
-            <div className="ph-give">
-              <button onClick={() => void openKeyPage('star')}>⭐ Give a star</button>
-              <button onClick={() => p.onPilotCard('coffee')}>☕ Chai or coffee</button>
-            </div>
-            {p.pilotCard === 'old' ? (
-              <p>Pilot needs Android 11 or newer.</p>
-            ) : p.pilotCard === 'off' ? (
-              <>
-                <p>First, allow it once: in Android’s Accessibility settings, open <b>Ultron Pilot</b> and switch it on. Then come back here.</p>
-                <p className="ph-fine">Already on, or does Android say it’s malfunctioning? Switch it off and on again.</p>
-                <p className="ph-fine">Is it greyed out? Open Ultron’s App info in Android settings, tap the three dots, then “Allow restricted settings”.</p>
-                <button className="ph-start" onClick={() => void allowPilot()}>Open Android settings</button>
-              </>
-            ) : (
-              <>
-                <p className="ph-fine">Pilot sends the words on your screen to the AI you chose. It asks before it sends, buys or deletes, never types passwords, and stays out of banking apps. Stop it with STOP.</p>
-                <button className="ph-start" onClick={() => p.onPilotCard('start')}>Start Pilot</button>
-                <Lessons onRun={(name) => (p.onPilotCard('close'), p.onAsk(name))} />
-              </>
-            )}
-          </section>
-        </div>
-      )}
     </div>
+  );
+}
+
+/** What the tip banner says under it when you tap Pilot, and its button. */
+export function PilotAbout({ state, onRun }: { state: PilotCard; onRun: (task: string) => void }) {
+  if (state === 'old') return <p>Pilot needs Android 11 or newer.</p>;
+  if (state === 'off')
+    return (
+      <div className="ph-about">
+        <p>To use Pilot, allow it once: in Android’s Accessibility settings, open <b>Ultron Pilot</b> and switch it on. Then come back here.</p>
+        <p>Already on, or does Android say it’s malfunctioning? Switch it off and on again.</p>
+        <p>Is it greyed out? Open Ultron’s App info in Android settings, tap the three dots, then “Allow restricted settings”.</p>
+      </div>
+    );
+  return (
+    <div className="ph-about">
+      <p>Pilot sends the words on your screen to the AI you chose. It asks before it sends, buys or deletes, never types passwords, and stays out of banking apps. Stop it with STOP.</p>
+      <Lessons onRun={onRun} />
+    </div>
+  );
+}
+export function PilotButton({ state, onStart }: { state: PilotCard; onStart: () => void }) {
+  if (state === 'old') return null;
+  return state === 'off' ? (
+    <button className="ph-start" onClick={() => void allowPilot()}>Open Android settings</button>
+  ) : (
+    <button className="ph-start" onClick={onStart}>Start Pilot</button>
   );
 }
 
@@ -324,14 +352,14 @@ const CSS = `
 .ph-tabs{display:flex;padding:4px;border-radius:28px;background:rgba(255,255,255,.07)}
 .ph-tabs button{min-height:48px;padding:0 17px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 15px "Geist Variable",sans-serif;transition:background .25s,color .25s}
 .ph-tabs button[aria-selected=true],.ph-tabs button[aria-pressed=true]{background:var(--text);color:#1a0505}
+.ph-chats{flex:none;display:flex;align-items:center;gap:4px;padding:0 12px 8px 18px}
+.ph-chats select{flex:1;min-width:0;height:48px;padding:0 14px;border:1px solid var(--edge);border-radius:16px;background:#1d0b0b;color:var(--text);font:400 16px "Geist Variable",sans-serif;text-overflow:ellipsis}
 .ph-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:8px 18px max(env(safe-area-inset-bottom),24px)}
 .ph-msg{flex:none;margin:0;max-width:86%;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
 .ph-msg.ph-user{align-self:flex-end;padding:11px 16px;border-radius:22px 22px 6px 22px;background:color-mix(in srgb,var(--acc) 34%,#1c0808)}
 .ph-msg.ph-ultron{align-self:flex-start;padding:4px 0}
 .ph-msg.ph-system{align-self:center;text-align:center;font-size:14px;color:var(--muted)}
-.ph-pilot{height:auto;max-height:86dvh;overflow-y:auto;gap:14px;padding-bottom:max(env(safe-area-inset-bottom),24px)}
-.ph-pilot h2{margin:0;font:500 21px/1.3 "Geist Variable",sans-serif}
-.ph-pilot p{margin:0;padding:0 16px;font-size:16px;line-height:1.5}.ph-pilot .ph-fine{font-size:14px;color:var(--muted)}
+.ph-about{display:flex;flex-direction:column;gap:8px;width:100%}
 .ph-give{display:flex;gap:8px;padding:0 16px}
 .ph-give button{flex:1;height:48px;border:1px solid var(--edge);border-radius:24px;background:var(--glass);color:var(--text);font:500 15px "Geist Variable",sans-serif}
 .ph-start{flex:none;height:54px;margin:0 16px;border:0;border-radius:27px;background:var(--text);color:#1a0505;font:600 17px "Geist Variable",sans-serif}
