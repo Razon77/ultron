@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
@@ -15,6 +15,7 @@ import { SupportBill } from '../components/SupportBill';
 import { tipDue, tipShown } from '../lib/supportStats';
 import { finishedPauseMs, firstClause, oneAtATime, onlyEnglish, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from '../lib/utterance';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
+import { dockOf, orderOf, panelsOn, RemindersPanel, ScratchPanel, SidebarSettings, type PanelId, type Side } from '../components/HudPanels';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
@@ -100,6 +101,9 @@ export type Settings = {
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
+  sidebars: boolean; // Settings -> Sidebars: show the side panels at all
+  dock: Record<PanelId, Side>; // where each panel sits
+  dockOrder: PanelId[]; // their order on a side
 };
 
 const DEFAULTS: Settings = {
@@ -121,6 +125,9 @@ const DEFAULTS: Settings = {
   bargeIn: true,
   look: 'orb',
   orb: 'neural',
+  sidebars: true,
+  dock: dockOf(undefined),
+  dockOrder: orderOf(undefined),
 };
 
 const LOCAL_MODEL = 'qwen3.5:2b'; // "Local only" in the settings; localModel() has the real name
@@ -170,7 +177,8 @@ function loadSettings(): Settings {
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
     if (!HAS_BROWSER_VOICE && !onNativePhone() && saved.engine === 'browser') saved.engine = 'ultron'; // it would be silent
-    return { ...DEFAULTS, ...saved };
+    if (typeof saved.sidebars !== 'boolean') delete saved.sidebars;
+    return { ...DEFAULTS, ...saved, dock: dockOf(saved.dock), dockOrder: orderOf(saved.dockOrder) };
   } catch {
     return DEFAULTS;
   }
@@ -1961,6 +1969,189 @@ export function UltronPage() {
     speaking: 'Speaking',
   }[phase];
 
+  // ---- Settings -> Sidebars: every panel by name, on the side picked there
+  const panel = (id: PanelId): React.ReactNode => {
+    switch (id) {
+      case 'transcript': return (
+        <aside className={`jv-panel jv-log ${folded.log ? 'jv-folded' : ''}`} aria-label="Transcript">
+          <button className="jv-fold" onClick={() => fold('log')} aria-expanded={!folded.log}>
+            <h2>Transcript</h2>
+            {folded.log && <span className="jv-sum">{[...log].reverse().find((l) => l.role !== 'system' && l.text)?.text ?? 'No messages yet'}</span>}
+            <ChevronDown className="jv-chev" size={16} aria-hidden />
+          </button>
+          <div className="jv-body" inert={folded.log}>
+          {/* Screen readers hear each reply once it is finished, not every streamed word. */}
+          <p className="sr-only" aria-live="polite">
+            {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
+          </p>
+          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
+            {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
+            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
+              <p key={i} className={`jv-line jv-${l.role}`}>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
+                {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
+              </p>
+            ))}
+            {errorReport && (
+              <ErrorReportPanel report={errorReport} onDismiss={() => setErrorReport(null)} />
+            )}
+          </div>
+          </div>
+        </aside>
+      );
+      case 'system': return (
+        <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label="System status">
+          <button className="jv-fold" onClick={() => fold('sys')} aria-expanded={!folded.sys}>
+            <h2>System</h2>
+            {folded.sys && stats && (
+              <span className="jv-sum jv-sum-meters">
+                <Meter mini label="CPU" pct={stats.cpu} />
+                <Meter mini label="RAM" pct={(100 * stats.ram_used) / stats.ram_total} />
+                {stats.gpu && <Meter mini label="GPU" pct={stats.gpu.util} />}
+              </span>
+            )}
+            <ChevronDown className="jv-chev" size={16} aria-hidden />
+          </button>
+          <div className="jv-body" inert={folded.sys}>
+          <div>
+          {stats && (
+            <div className="jv-meters">
+              <Meter label="CPU" pct={stats.cpu} value={`${Math.round(stats.cpu)}%`} spark={cpuHist} />
+              <Meter label="RAM" pct={(100 * stats.ram_used) / stats.ram_total} value={`${stats.ram_used} / ${stats.ram_total} GB`} />
+              {stats.gpu && <Meter label="GPU" pct={stats.gpu.util} value={`${Math.round(stats.gpu.util)}%`} />}
+              {stats.gpu && <Meter label="VRAM" pct={(100 * stats.gpu.vram_used) / stats.gpu.vram_total} value={`${stats.gpu.vram_used} / ${stats.gpu.vram_total} GB`} />}
+            </div>
+          )}
+          {stats?.health && (
+            <div className="jv-health">
+              <Ring pct={stats.health.score} label="health" />
+              <div className="jv-meters">
+                {stats.health.items.map((i) => (
+                  <div key={i.name} title={i.detail}><Meter label={i.name} pct={i.score} value={`${i.score}%`} warn="low" /></div>
+                ))}
+              </div>
+            </div>
+          )}
+          <dl>
+            <dt>Mode</dt>
+            <dd title={brain ? brain.provider ?? undefined : undefined}>
+              {!brain ? 'checking…' : brain.mode === 'local' ? 'Local only' : brain.mode === 'cloud' ? `Cloud · ${brain.provider ?? 'provider'}` : brain.mode === 'hybrid' ? `Hybrid · local ${brain.local_model ?? 'fallback'}` : 'No brain reachable'}
+            </dd>
+            <dt>Model</dt>
+            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
+            {stats?.gpu && <><dt>Graphics</dt><dd>{stats.gpu.name}</dd></>}
+            <dt>Speed</dt>
+            <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${(stats.reply_ms / 1000).toFixed(1)} s to first word` : 'no reply yet'}</dd>
+            <dt>Ears</dt>
+            <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
+            <dt>Voice</dt>
+            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dt>Uptime</dt>
+            <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
+          </dl>
+          </div>
+          </div>
+        </aside>
+      );
+      case 'now': return (
+        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing">
+          <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
+            <h2>Now</h2>
+            <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
+            <ChevronDown className="jv-chev" size={16} aria-hidden />
+          </button>
+          <div className="jv-body" inert={folded.now}>
+          <div>
+            {stats?.activity && <p className="jv-activity">{stats.activity}</p>}
+            <ol className="jv-feed">
+              {(stats?.actions ?? []).map((a) => (
+                <li key={a.ts}>
+                  <b>{a.tool.replace(/_/g, ' ')}</b>
+                  <time>{ago(a.ts)}</time>
+                  <span title={a.result}>{a.result.replace(/^UNTRUSTED DATA from ([^:]+):.*/s, '$1')}</span>
+                </li>
+              ))}
+              {!stats?.actions?.length && <li className="jv-hint">Nothing yet. Ask me to do something.</li>}
+            </ol>
+          </div>
+          </div>
+        </aside>
+      );
+      case 'test': return (
+stats?.test && (stats.test.state === 'running' || Date.now() / 1000 - (stats.test.end ?? 0) < 3600) && (
+          <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label="Self test">
+            <button className="jv-fold" onClick={() => fold('test')} aria-expanded={!folded.test}>
+              <h2>Self test</h2>
+              <span className={`jv-sum jv-test-${stats.test.state}`}>
+                {stats.test.state === 'running' ? `${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''} · ${stats.test.section}` : `${stats.test.state} · ${stats.test.done} checks · ${Math.round(stats.test.took ?? 0)} s`}
+              </span>
+              <ChevronDown className="jv-chev" size={16} aria-hidden />
+            </button>
+            <div className="jv-body" inert={folded.test}>
+            <div>
+              <Meter
+                warn="none"
+                label={stats.test.state === 'running' ? `Running · ${stats.test.section}` : `Done · ${stats.test.state}`}
+                pct={stats.test.state === 'running' ? (stats.test.total ? (100 * stats.test.done) / stats.test.total : 50) : 100}
+                value={`${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''}`}
+              />
+              <ul className="jv-checks">
+                {(stats.test.checks ?? []).map((c, i) => (
+                  <li key={i} className={c.ok ? 'ok' : 'bad'} title={`${c.section}: ${c.name}`}>
+                    <span aria-label={c.ok ? 'passed' : 'failed'}>{c.ok ? '✓' : '✗'}</span>{c.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            </div>
+          </aside>
+        )
+      );
+      case 'bounty': return (
+bounty.active && bounty.recent && (
+          <aside className={`jv-panel jv-bounty ${folded.bounty ? 'jv-folded' : ''}`} aria-label="Bug bounty">
+            <button className="jv-fold" onClick={() => fold('bounty')} aria-expanded={!folded.bounty}>
+              <h2>Hunt · {bounty.active}</h2>
+              {folded.bounty && <span className="jv-sum">{bounty.findings?.length ?? 0} findings</span>}
+              <ChevronDown className="jv-chev" size={16} aria-hidden />
+            </button>
+            <div className="jv-body" inert={folded.bounty}>
+            <div>
+              <div className="jv-sev-row">
+                {(['critical', 'high', 'medium', 'low', 'info'] as const)
+                  .filter((sv) => bounty.counts?.[sv])
+                  .map((sv) => (
+                    <span key={sv} className={`jv-sev jv-sev-${sv}`}>{bounty.counts![sv]} {sv}</span>
+                  ))}
+                {!bounty.findings?.length && <span className="jv-hint">No findings yet</span>}
+              </div>
+              <ul className="jv-finds">
+                {(bounty.findings ?? []).slice(0, 8).map((f, i) => (
+                  <li key={i} className="jv-find">
+                    <span className={`jv-sev-dot jv-sev-${f.severity}`} aria-label={f.severity} />
+                    <span className="jv-find-title">{f.title}</span>
+                    <span className="jv-find-target">{f.target}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            </div>
+          </aside>
+        )
+      );
+      case 'reminders': return <RemindersPanel folded={!!folded.reminders} onFold={fold} />;
+      case 'scratch': return <ScratchPanel folded={!!folded.scratch} onFold={fold} />;
+    }
+  };
+  const left = panelsOn('left', settings.sidebars, settings.dock, settings.dockOrder);
+  const right = panelsOn('right', settings.sidebars, settings.dock, settings.dockOrder);
+  // Today's layout renders exactly as before: the transcript alone on the left, the rest in one column.
+  const leftSide =
+    left.length === 1 && left[0] === 'transcript' ? panel('transcript')
+    : left.length ? <div className="jv-left">{left.map((id) => <Fragment key={id}>{panel(id)}</Fragment>)}</div>
+    : null;
+  const rightSide = right.length ? <div className="jv-right">{right.map((id) => <Fragment key={id}>{panel(id)}</Fragment>)}</div> : null;
+
   return (
     <div
       className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
@@ -2140,31 +2331,7 @@ export function UltronPage() {
       )}
 
       <main className="jv-stage">
-        <aside className={`jv-panel jv-log ${folded.log ? 'jv-folded' : ''}`} aria-label="Transcript">
-          <button className="jv-fold" onClick={() => fold('log')} aria-expanded={!folded.log}>
-            <h2>Transcript</h2>
-            {folded.log && <span className="jv-sum">{[...log].reverse().find((l) => l.role !== 'system' && l.text)?.text ?? 'No messages yet'}</span>}
-            <ChevronDown className="jv-chev" size={16} aria-hidden />
-          </button>
-          <div className="jv-body" inert={folded.log}>
-          {/* Screen readers hear each reply once it is finished, not every streamed word. */}
-          <p className="sr-only" aria-live="polite">
-            {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
-          </p>
-          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
-            {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
-            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
-              <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
-                {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
-              </p>
-            ))}
-            {errorReport && (
-              <ErrorReportPanel report={errorReport} onDismiss={() => setErrorReport(null)} />
-            )}
-          </div>
-          </div>
-        </aside>
+        {leftSide}
 
         <div className="jv-core-wrap">
           <button className="jv-core" onClick={onCore} aria-label={phase === 'idle' ? 'Start listening' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
@@ -2217,143 +2384,7 @@ export function UltronPage() {
           <p className="jv-live" aria-live="polite">{heardLive && `“${heardLive}”`}</p>
         </div>
 
-        <div className="jv-right">
-        <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label="System status">
-          <button className="jv-fold" onClick={() => fold('sys')} aria-expanded={!folded.sys}>
-            <h2>System</h2>
-            {folded.sys && stats && (
-              <span className="jv-sum jv-sum-meters">
-                <Meter mini label="CPU" pct={stats.cpu} />
-                <Meter mini label="RAM" pct={(100 * stats.ram_used) / stats.ram_total} />
-                {stats.gpu && <Meter mini label="GPU" pct={stats.gpu.util} />}
-              </span>
-            )}
-            <ChevronDown className="jv-chev" size={16} aria-hidden />
-          </button>
-          <div className="jv-body" inert={folded.sys}>
-          <div>
-          {stats && (
-            <div className="jv-meters">
-              <Meter label="CPU" pct={stats.cpu} value={`${Math.round(stats.cpu)}%`} spark={cpuHist} />
-              <Meter label="RAM" pct={(100 * stats.ram_used) / stats.ram_total} value={`${stats.ram_used} / ${stats.ram_total} GB`} />
-              {stats.gpu && <Meter label="GPU" pct={stats.gpu.util} value={`${Math.round(stats.gpu.util)}%`} />}
-              {stats.gpu && <Meter label="VRAM" pct={(100 * stats.gpu.vram_used) / stats.gpu.vram_total} value={`${stats.gpu.vram_used} / ${stats.gpu.vram_total} GB`} />}
-            </div>
-          )}
-          {stats?.health && (
-            <div className="jv-health">
-              <Ring pct={stats.health.score} label="health" />
-              <div className="jv-meters">
-                {stats.health.items.map((i) => (
-                  <div key={i.name} title={i.detail}><Meter label={i.name} pct={i.score} value={`${i.score}%`} warn="low" /></div>
-                ))}
-              </div>
-            </div>
-          )}
-          <dl>
-            <dt>Mode</dt>
-            <dd title={brain ? brain.provider ?? undefined : undefined}>
-              {!brain ? 'checking…' : brain.mode === 'local' ? 'Local only' : brain.mode === 'cloud' ? `Cloud · ${brain.provider ?? 'provider'}` : brain.mode === 'hybrid' ? `Hybrid · local ${brain.local_model ?? 'fallback'}` : 'No brain reachable'}
-            </dd>
-            <dt>Model</dt>
-            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
-            {stats?.gpu && <><dt>Graphics</dt><dd>{stats.gpu.name}</dd></>}
-            <dt>Speed</dt>
-            <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${(stats.reply_ms / 1000).toFixed(1)} s to first word` : 'no reply yet'}</dd>
-            <dt>Ears</dt>
-            <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
-            <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
-            <dt>Uptime</dt>
-            <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
-          </dl>
-          </div>
-          </div>
-        </aside>
-
-        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing">
-          <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
-            <h2>Now</h2>
-            <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
-            <ChevronDown className="jv-chev" size={16} aria-hidden />
-          </button>
-          <div className="jv-body" inert={folded.now}>
-          <div>
-            {stats?.activity && <p className="jv-activity">{stats.activity}</p>}
-            <ol className="jv-feed">
-              {(stats?.actions ?? []).map((a) => (
-                <li key={a.ts}>
-                  <b>{a.tool.replace(/_/g, ' ')}</b>
-                  <time>{ago(a.ts)}</time>
-                  <span title={a.result}>{a.result.replace(/^UNTRUSTED DATA from ([^:]+):.*/s, '$1')}</span>
-                </li>
-              ))}
-              {!stats?.actions?.length && <li className="jv-hint">Nothing yet. Ask me to do something.</li>}
-            </ol>
-          </div>
-          </div>
-        </aside>
-
-        {stats?.test && (stats.test.state === 'running' || Date.now() / 1000 - (stats.test.end ?? 0) < 3600) && (
-          <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label="Self test">
-            <button className="jv-fold" onClick={() => fold('test')} aria-expanded={!folded.test}>
-              <h2>Self test</h2>
-              <span className={`jv-sum jv-test-${stats.test.state}`}>
-                {stats.test.state === 'running' ? `${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''} · ${stats.test.section}` : `${stats.test.state} · ${stats.test.done} checks · ${Math.round(stats.test.took ?? 0)} s`}
-              </span>
-              <ChevronDown className="jv-chev" size={16} aria-hidden />
-            </button>
-            <div className="jv-body" inert={folded.test}>
-            <div>
-              <Meter
-                warn="none"
-                label={stats.test.state === 'running' ? `Running · ${stats.test.section}` : `Done · ${stats.test.state}`}
-                pct={stats.test.state === 'running' ? (stats.test.total ? (100 * stats.test.done) / stats.test.total : 50) : 100}
-                value={`${stats.test.done}${stats.test.total ? ` / ${stats.test.total}` : ''}`}
-              />
-              <ul className="jv-checks">
-                {(stats.test.checks ?? []).map((c, i) => (
-                  <li key={i} className={c.ok ? 'ok' : 'bad'} title={`${c.section}: ${c.name}`}>
-                    <span aria-label={c.ok ? 'passed' : 'failed'}>{c.ok ? '✓' : '✗'}</span>{c.name}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            </div>
-          </aside>
-        )}
-
-        {bounty.active && bounty.recent && (
-          <aside className={`jv-panel jv-bounty ${folded.bounty ? 'jv-folded' : ''}`} aria-label="Bug bounty">
-            <button className="jv-fold" onClick={() => fold('bounty')} aria-expanded={!folded.bounty}>
-              <h2>Hunt · {bounty.active}</h2>
-              {folded.bounty && <span className="jv-sum">{bounty.findings?.length ?? 0} findings</span>}
-              <ChevronDown className="jv-chev" size={16} aria-hidden />
-            </button>
-            <div className="jv-body" inert={folded.bounty}>
-            <div>
-              <div className="jv-sev-row">
-                {(['critical', 'high', 'medium', 'low', 'info'] as const)
-                  .filter((sv) => bounty.counts?.[sv])
-                  .map((sv) => (
-                    <span key={sv} className={`jv-sev jv-sev-${sv}`}>{bounty.counts![sv]} {sv}</span>
-                  ))}
-                {!bounty.findings?.length && <span className="jv-hint">No findings yet</span>}
-              </div>
-              <ul className="jv-finds">
-                {(bounty.findings ?? []).slice(0, 8).map((f, i) => (
-                  <li key={i} className="jv-find">
-                    <span className={`jv-sev-dot jv-sev-${f.severity}`} aria-label={f.severity} />
-                    <span className="jv-find-title">{f.title}</span>
-                    <span className="jv-find-target">{f.target}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            </div>
-          </aside>
-        )}
-        </div>
+        {rightSide}
         {/* Fullscreen vision is the only place the captions render, and there the status
             line ("Listening for “Ultron”" or "Listening · follow-up 12s") is the only cue
             that voice is on. In the stage's own stack the captions sit above the input bar
@@ -2558,6 +2589,13 @@ export function UltronPage() {
                 </select>
               </Tip>
             </label>
+
+            <SidebarSettings
+              show={settings.sidebars}
+              dock={settings.dock}
+              order={settings.dockOrder}
+              onChange={(p) => update(p)}
+            />
 
             <label>
               <span>Brain</span>
@@ -3243,6 +3281,20 @@ const CSS = `
 @keyframes jv-blink{50%{opacity:.35}}
 @keyframes jv-fade{from{opacity:0}}
 @keyframes jv-slide{from{transform:translateX(30px);opacity:0}}
+/* Settings -> Sidebars (components/HudPanels.tsx) */
+.jv-left{position:absolute;top:8px;left:24px;bottom:8px;width:min(340px,27vw);display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:8px}
+.jv-left>.jv-panel{flex:none}
+.jv-left>.jv-log,.jv-right>.jv-log{position:static;width:auto;max-height:min(50vh,420px)}
+.jv-plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.jv-plist li{display:flex;justify-content:space-between;gap:12px;font-size:13px;min-width:0}
+.jv-plist li>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jv-plist time{flex:none;font:12px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--muted)}
+.jv-scratch{box-sizing:border-box;width:100%;min-height:96px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font:13px/1.5 inherit}
+.jv-sideset ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.jv-sideset li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:8px}
+.jv-sideset li small{display:block;font-size:12px;color:var(--muted);line-height:1.35}
+.jv-sideset li select{height:36px;padding:0 8px;font-size:14px}
+.jv-sideset .jv-up{width:36px;height:36px}
 /* Narrow windows and 200-400% zoom: the stage scrolls, and the panels stack under the
    core instead of being squeezed (the transcript went down to 8 px) or hidden. */
 @media (max-width:1023px){
@@ -3251,6 +3303,8 @@ const CSS = `
   .jv-right{position:static;order:3;width:100%;overflow:visible;padding-bottom:0;flex:none}
   .jv-log{position:static;order:2;width:100%;max-height:none;min-height:12rem;flex:none}
   .jv-log .jv-log-body{max-height:40vh}
+  .jv-left{position:static;order:2;width:100%;overflow:visible;padding-bottom:0;flex:none}
+  .jv-left>.jv-log,.jv-right>.jv-log{max-height:none}
   .jv-core{width:min(70vw,46vh,420px);min-width:160px}
   .jv-clock{display:none}
 }
