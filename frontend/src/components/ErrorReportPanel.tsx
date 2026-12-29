@@ -98,6 +98,8 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
               {copied ? <Check size={13} /> : <Clipboard size={13} />}
               {copied ? tr("Copied") : tr("Copy details")}
             </button>
+            {/* Only the setup command fixes these, so a report would be a duplicate. */}
+            {report.cause !== 'setup' && (
             <a
               href={issue.url}
               target="_blank"
@@ -107,7 +109,8 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
             >
               <ExternalLink size={13} /> {tr("Report as GitHub issue")}
             </a>
-            {issue.shortened && (
+            )}
+            {issue.shortened && report.cause !== 'setup' && (
               <span className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>
                 {tr("The issue gets the essentials (GitHub refuses very long links); “Copy details” has everything.")}
               </span>

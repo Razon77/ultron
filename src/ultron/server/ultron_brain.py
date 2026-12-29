@@ -13,6 +13,7 @@ import email
 import imaplib
 import json
 import logging
+import math
 import os
 import re
 import smtplib
@@ -877,11 +878,17 @@ def _skip_dead_omniroute(url: str, headers: dict[str, str]) -> bool:
 
 
 class _NoBrain(httpx.ConnectError):
-    """Neither the cloud nor the local model answered; the text is for the user."""
+    """Neither the cloud nor the local model answered; the text is for the user.
+
+    setup: only the setup command fixes it, so a bug report would not help."""
+
+    setup = False
 
 
 class _NoLocalModel(_NoBrain):
     """Ollama is running, but LOCAL_MODEL was never pulled."""
+
+    setup = True
 
 
 class EmptyAnswer(Exception):
@@ -1156,6 +1163,24 @@ def _why_no_brain(
     )
 
 
+def _no_brain(
+    exc: Exception, headers: dict[str, str], local: Exception | None = None
+) -> _NoBrain:
+    """The _NoBrain for a cloud failure, marked when only setup can fix it: no key,
+    a refused key, or an OmniRoute with no AI set up (see _why_no_brain)."""
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
+    out = _NoBrain(_why_no_brain(exc, headers, local))
+    out.setup = (
+        headers.get("Authorization", "").strip() == "Bearer"
+        or bool(status and key_refused(exc.response))
+        or (
+            _provider_label() == "OmniRoute"
+            and (status in (400, 404) or isinstance(exc, _UNREACHABLE))
+        )
+    )
+    return out
+
+
 def _chat_stream(  # -> Generator[str, None, dict]
     messages: list[dict[str, Any]],
     own_browser: bool = True,
@@ -1329,7 +1354,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
                     spare=spare,
                 )
             )
-        raise _NoBrain(_why_no_brain(exc, headers, local_exc)) from exc
+        raise _no_brain(exc, headers, local_exc) from exc
     return {
         "role": "assistant",
         "content": content,
@@ -1813,7 +1838,7 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
         re.compile(
             r"(?=.*\b(inside( of)? you|into you|(to|in|for) (yourself|you)|your( own)? code"
             r"|(modify|upgrade|improve) yourself|((the|your|ultron('s)?) )?(desktop app|hud"
-            r"|browser (ui|app|version))|(the|your|ultron('s)?) (ui|interface|app))\b)"
+            r"|browser (ui|app|version))|(your|ultron('s)?) (ui|interface|app))\b)"
             r"(?=.*\b(want|add|build|make|give|implement|feature|change)\b).{10,500}",
             re.I | re.S,
         ),
@@ -1957,11 +1982,15 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
         lambda m: ("read_screen", {"question": "What is on this screen?"}),
     ),
     (
-        # Any short request naming the humanoid look ("change to humanoid", "humanoid version please",
-        # "turn off sentinel", "back to the orb"); questions about it go to the model.
+        # A short request for the humanoid look ("change to humanoid", "humanoid mode", "turn off
+        # sentinel", "back to the orb"); questions and "a human version of this email" go to the model.
         re.compile(
             r"(?!.*\b(what|why|how|who|when|is|are|does|do|can|explain|tell me about)\b)"
-            r"(?=.*\b(sentinel|humanoid|hologram|human (form|version|mode|look|avatar)|orb)\b).{0,70}",
+            r"(?=.*\b(sentinel|humanoid|hologram|orb|human (form|version(?! (of|for)\b)|mode|look|avatar))\b)"
+            r"(?=.*(\b(switch|change|show|turn|go|be|become|back|activate|enable|disable|use|bring|swap|toggle|hide)\b"
+            r"|\b(sentinel|humanoid|hologram|orb) (mode|look|form|version|avatar)\b"
+            r"|\bhuman (mode|look|form|avatar)\b"
+            r"|^\W*((ultron|please) )*(the )?(sentinel|humanoid|hologram|orb)\W*$)).{0,70}",
             re.I,
         ),
         lambda m: (
@@ -2919,11 +2948,11 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
     )
     steps = ["uv run ultron doctor --try", "Desktop Services log: desktop-services.log"]
     if isinstance(exc, _NoBrain):
-        cause = "no-brain"
+        cause = "setup" if exc.setup else "no-brain"
         message = str(exc)
         steps = [SETUP_HINT, "uv run ultron doctor"]
     elif status in (401, 403):
-        cause = "auth"
+        cause = "setup"
         message = (
             "My AI provider didn't accept the key. Check it in cloud-keys.env "
             "and restart me."
@@ -3617,13 +3646,32 @@ def _history_file():  # noqa: ANN202
     return get_config_dir() / "ultron_history.jsonl"
 
 
-def _history_tail(limit: int) -> list[dict[str, Any]]:
+def _history_lines() -> list[dict[str, Any]]:
+    """Every readable entry in file (= upload) order; a torn line is skipped, not fixed."""
     path = _history_file()
     if not path.exists():
         return []
     # ponytail: reads the whole file; fine for years of chat at a few KB/day.
-    lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
-    return [json.loads(x) for x in lines if x.strip()]
+    out = []
+    for x in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            e = json.loads(x)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
+def _ts(e: dict[str, Any]) -> float:
+    t = e.get("ts")
+    ok = isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t)
+    return float(t) if ok else 0.0
+
+
+def _history_tail(limit: int) -> list[dict[str, Any]]:
+    # A phone's late upload lands after newer PC lines: order by time, then cut.
+    return sorted(_history_lines(), key=_ts)[-limit:]
 
 
 @ultron_router.get("/v1/ultron/history")
@@ -3633,12 +3681,21 @@ def ultron_history(request: Request, limit: int = 60) -> dict[str, Any]:
     return {"entries": _history_tail(max(1, min(limit, 500)))}
 
 
+def _upload_ts(t: Any) -> float:
+    try:
+        t = float(t or time.time())
+    except (TypeError, ValueError):
+        return time.time()
+    return t if math.isfinite(t) else time.time()
+
+
 @ultron_router.post("/v1/ultron/history")
 def ultron_history_add(request: Request, body: dict[str, Any]) -> dict[str, int]:
     """Append chat lines (the PC after each reply, the phone when it reconnects).
     Each line has a client-made id, so a retried upload is not stored twice."""
     _check(request, json_body=True)
-    seen = {e.get("id") for e in _history_tail(2000)}
+    # Last 2000 uploaded (file order), not newest by time: retries repeat recent uploads.
+    seen = {e.get("id") for e in _history_lines()[-2000:]}
     added = []
     for e in (body.get("entries") or [])[:200]:
         if not isinstance(e, dict) or e.get("role") not in ("user", "ultron"):
@@ -3650,7 +3707,7 @@ def ultron_history_add(request: Request, body: dict[str, Any]) -> dict[str, int]
         added.append(
             {
                 "id": eid,
-                "ts": float(e.get("ts") or time.time()),
+                "ts": _upload_ts(e.get("ts")),
                 "role": e["role"],
                 "text": text[:4000],
                 "from": "phone" if e.get("from") == "phone" else "pc",
@@ -3659,7 +3716,15 @@ def ultron_history_add(request: Request, body: dict[str, Any]) -> dict[str, int]
     if added:
         path = _history_file()
         path.parent.mkdir(parents=True, exist_ok=True)
+        # A torn last line has no newline: start on a fresh line.
+        torn = (
+            path.exists()
+            and path.stat().st_size
+            and not path.read_bytes().endswith(b"\n")
+        )
         with path.open("a", encoding="utf-8") as f:
+            if torn:
+                f.write("\n")
             f.writelines(json.dumps(a, ensure_ascii=False) + "\n" for a in added)
     return {"added": len(added)}
 
