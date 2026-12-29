@@ -1,4 +1,5 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
+import { tr } from '../lib/ui';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Orbit, Pencil, PersonStanding, Play, Plus, Settings2, Square, Trash2, X } from 'lucide-react';
@@ -16,7 +17,7 @@ type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
 export type Sheet = 'chat' | 'activity' | 'pc';
 
-const IDEAS = ['Plan my day', 'What’s in the news today?', 'Explain something new to me'];
+const IDEAS = [tr("Plan my day"), tr("What’s in the news today?"), tr("Explain something new to me")];
 
 /** Android's back button closes the top layer (settings, sheet, camera) before leaving the app. */
 export function useBack(open: boolean, closeTop: () => void) {
@@ -31,10 +32,11 @@ export function useBack(open: boolean, closeTop: () => void) {
 
 function greeting(name: string) {
   const h = new Date().getHours();
-  return `Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${name ? `, ${name}` : ''}`;
+  const hello = h < 12 ? tr("Good morning") : h < 18 ? tr("Good afternoon") : tr("Good evening");
+  return name ? `${hello}, ${name}` : hello;
 }
 
-const TEACH = 'Let me teach you to ';
+const TEACH = tr("Let me teach you to");
 
 /** What you taught Ultron, with every step it will do. Nothing to show: nothing on the screen. */
 /** Can Pilot run on this phone: too old, not allowed yet, or ready. */
@@ -47,14 +49,14 @@ function Lessons({ onRun }: { onRun: (name: string) => void }) {
   if (!list.length) return null;
   return (
     <div className="ph-lessons">
-      <h3>Tasks you taught me</h3>
+      <h3>{tr("Tasks you taught me")}</h3>
       {list.map((l) => (
         <details key={l.name}>
           <summary>{l.name}</summary>
           <ol>{l.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
           <div className="ph-give">
-            <button onClick={() => onRun(l.name)}><Play size={16} aria-hidden /> Do it</button>
-            <button onClick={() => window.confirm(`Forget “${l.name}”?`) && void unlearn(l.name).then(load)}><Trash2 size={16} aria-hidden /> Forget</button>
+            <button onClick={() => onRun(l.name)}><Play size={16} aria-hidden /> {tr("Do it")}</button>
+            <button onClick={() => window.confirm(`Forget “${l.name}”?`) && void unlearn(l.name).then(load)}><Trash2 size={16} aria-hidden /> {tr("Forget")}</button>
           </div>
         </details>
       ))}
@@ -72,23 +74,23 @@ export function ChatBar(p: {
   onDeleteChat: (id: string) => void;
 }) {
   const { open, list } = p.chats;
-  const title = list.find((c) => c.id === open)?.title || 'New chat';
+  const title = list.find((c) => c.id === open)?.title || tr("New chat");
   const rename = () => {
-    const name = window.prompt('Name of this chat', title);
+    const name = window.prompt(tr("Name of this chat"), title);
     if (name?.trim()) p.onRenameChat(open, name);
   };
   const remove = () => {
-    const pc = open === MAIN && p.linked ? ' Your PC keeps its copy.' : '';
-    if (window.confirm(`Delete “${title}”? This can’t be undone.${pc}`)) p.onDeleteChat(open);
+    const pc = open === MAIN && p.linked ? ` ${tr("Your PC keeps its copy.")}` : '';
+    if (window.confirm(`${tr("Delete")} “${title}”? ${tr("This can’t be undone.")}${pc}`)) p.onDeleteChat(open);
   };
   return (
     <div className="ph-chats">
-      <select value={open} onChange={(e) => p.onChat(e.target.value)} aria-label="Saved chats">
-        {list.map((c) => <option key={c.id} value={c.id}>{c.title || 'New chat'}</option>)}
+      <select value={open} onChange={(e) => p.onChat(e.target.value)} aria-label={tr("Saved chats")}>
+        {list.map((c) => <option key={c.id} value={c.id}>{c.title || tr("New chat")}</option>)}
       </select>
-      <button className="ph-ico" onClick={rename} aria-label="Rename this chat"><Pencil size={20} /></button>
-      <button className="ph-ico" onClick={remove} aria-label="Delete this chat"><Trash2 size={20} /></button>
-      <button className="ph-ico" onClick={p.onNewChat} aria-label="New chat"><Plus size={22} /></button>
+      <button className="ph-ico" onClick={rename} aria-label={tr("Rename this chat")}><Pencil size={20} /></button>
+      <button className="ph-ico" onClick={remove} aria-label={tr("Delete this chat")}><Trash2 size={20} /></button>
+      <button className="ph-ico" onClick={p.onNewChat} aria-label={tr("New chat")}><Plus size={22} /></button>
     </div>
   );
 }
@@ -135,10 +137,10 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   const waiting = phase === 'thinking' && !(last?.role === 'ultron' && last.text);
   const head = p.heard || (waiting ? asked : talked && reply ? reply : p.vision ? '' : greeting(p.callMe));
   const size = head.length < 70 ? 'l' : head.length < 190 ? 'm' : 's';
-  const state = { idle: 'Tap the core to talk', listening: 'Listening', thinking: p.local ? 'Thinking on this phone. The first answer takes the longest.' : 'Thinking', speaking: 'Speaking' }[phase];
+  const state = { idle: tr("Tap the core to talk"), listening: tr("Listening"), thinking: p.local ? tr("Thinking on this phone. The first answer takes the longest.") : tr("Thinking"), speaking: tr("Speaking") }[phase];
   const busy = phase === 'thinking' || phase === 'speaking';
   const typed = !!p.draft.trim();
-  const note = last?.role === 'system' ? last.text : p.waking ? 'The humanoid is loading. It needs the internet for that.' : '';
+  const note = last?.role === 'system' ? last.text : p.waking ? tr("The humanoid is loading. It needs the internet for that.") : '';
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -155,23 +157,23 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
 
       <header className="ph-top">
         <div className="ph-id">
-          <b>ULTRON</b>
-          <span className={p.linked ? 'on' : ''}>{p.linked ? 'Linked to your PC' : native ? 'Standalone' : 'Not linked'}</span>
+          <b>{tr("ULTRON")}</b>
+          <span className={p.linked ? 'on' : ''}>{p.linked ? tr("Linked to your PC") : native ? tr("Standalone") : tr("Not linked")}</span>
         </div>
         {native && (
-          <button className="ph-ico" onClick={p.onLook} aria-label={p.look === 'orb' ? 'Show the humanoid' : 'Show the orb'}>
+          <button className="ph-ico" onClick={p.onLook} aria-label={p.look === 'orb' ? tr("Show the humanoid") : tr("Show the orb")}>
             {p.look === 'orb' ? <PersonStanding size={22} /> : <Orbit size={22} />}
           </button>
         )}
-        <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label="Chat and activity">
+        <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label={tr("Chat and activity")}>
           <MessageSquareText size={22} />
         </button>
-        <button className={`ph-ico ${p.update ? 'ph-dot' : ''}`} onClick={p.onSettings} aria-label={p.update ? 'Settings, an update is ready' : 'Settings'}>
+        <button className={`ph-ico ${p.update ? 'ph-dot' : ''}`} onClick={p.onSettings} aria-label={p.update ? tr("Settings, an update is ready") : tr("Settings")}>
           <Settings2 size={22} />
         </button>
       </header>
 
-      <button className="ph-core" onClick={p.onCore} aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
+      <button className="ph-core" onClick={p.onCore} aria-label={phase === 'idle' ? tr("Start talking") : phase === 'listening' ? tr("Stop listening") : tr("Interrupt")}>
         <svg viewBox="0 0 400 400" aria-hidden>
           <circle cx="200" cy="200" r="190" strokeWidth="6" strokeDasharray="1 8.95" />
           <circle cx="200" cy="200" r="176" strokeWidth="1.5" strokeDasharray="120 1000" className="arc" />
@@ -189,28 +191,28 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
 
       {!talked && !p.vision && (
         <div className="ph-ideas">
-          <button onClick={p.onVision}><Camera size={16} aria-hidden /> Ask about what you see</button>
-          {native && <button onClick={p.onPilot}><Crosshair size={16} aria-hidden /> Pilot: I use your phone for you</button>}
-          {native && <button onClick={() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())}><GraduationCap size={16} aria-hidden /> Teach me a task</button>}
+          <button onClick={p.onVision}><Camera size={16} aria-hidden /> {tr("Ask about what you see")}</button>
+          {native && <button onClick={p.onPilot}><Crosshair size={16} aria-hidden /> {tr("Pilot: I use your phone for you")}</button>}
+          {native && <button onClick={() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())}><GraduationCap size={16} aria-hidden /> {tr("Teach me a task")}</button>}
           {IDEAS.map((i) => <button key={i} onClick={() => p.onAsk(i)}>{i}</button>)}
         </div>
       )}
 
       <form className={`ph-dock ph-dock-${phase}`} onSubmit={submit}>
-        <button type="button" className={`ph-ico ${p.vision ? 'on' : ''}`} onClick={p.onVision} aria-pressed={p.vision} aria-label={p.vision ? 'Close the camera' : 'Open the camera'}>
+        <button type="button" className={`ph-ico ${p.vision ? 'on' : ''}`} onClick={p.onVision} aria-pressed={p.vision} aria-label={p.vision ? tr("Close the camera") : tr("Open the camera")}>
           <Camera size={22} />
         </button>
         {native && (
-          <button type="button" className={`ph-ico ${p.pilot ? 'on' : ''}`} onClick={p.onPilot} aria-pressed={p.pilot} aria-label={p.pilot ? 'Switch Pilot off' : 'Switch Pilot on'}>
+          <button type="button" className={`ph-ico ${p.pilot ? 'on' : ''}`} onClick={p.onPilot} aria-pressed={p.pilot} aria-label={p.pilot ? tr("Switch Pilot off") : tr("Switch Pilot on")}>
             <Crosshair size={22} />
           </button>
         )}
-        <label className="sr-only" htmlFor="ph-input">Message Ultron</label>
-        <input id="ph-input" value={p.draft} onChange={(e) => p.onDraft(e.target.value)} placeholder={p.pilot ? 'What should I do?' : p.vision ? 'Ask about this' : 'Ask Ultron'} autoComplete="off" enterKeyHint="send" />
+        <label className="sr-only" htmlFor="ph-input">{tr("Message Ultron")}</label>
+        <input id="ph-input" value={p.draft} onChange={(e) => p.onDraft(e.target.value)} placeholder={p.pilot ? tr("What should I do?") : p.vision ? tr("Ask about this") : tr("Ask Ultron")} autoComplete="off" enterKeyHint="send" />
         {typed ? (
-          <button type="submit" className="ph-go" aria-label="Send"><ArrowUp size={24} /></button>
+          <button type="submit" className="ph-go" aria-label={tr("Send")}><ArrowUp size={24} /></button>
         ) : (
-          <button type="button" className="ph-go" onClick={p.onCore} aria-label={busy ? 'Stop' : phase === 'listening' ? 'Stop listening' : 'Talk'}>
+          <button type="button" className="ph-go" onClick={p.onCore} aria-label={busy ? tr("Stop") : phase === 'listening' ? tr("Stop listening") : tr("Talk")}>
             {busy ? <Square size={18} fill="currentColor" /> : phase === 'listening' ? <span className="ph-bars" aria-hidden><i /><i /><i /><i /></span> : <Mic size={24} />}
           </button>
         )}
@@ -218,16 +220,16 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
 
       {p.sheet && (
         <div className="ph-scrim" onClick={() => p.onSheet(null)}>
-          <section className="ph-sheet" role="dialog" aria-label="Chat and activity" onClick={(e) => e.stopPropagation()}>
+          <section className="ph-sheet" role="dialog" aria-label={tr("Chat and activity")} onClick={(e) => e.stopPropagation()}>
             <header>
               <div className="ph-tabs" role="tablist">
                 {(['chat', 'activity', 'pc'] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={p.sheet === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Chat', activity: 'Activity', pc: 'My PC' }[t]}
+                    {{ chat: tr("Chat"), activity: tr("Activity"), pc: tr("My PC") }[t]}
                   </button>
                 ))}
               </div>
-              <button className="ph-ico" onClick={() => p.onSheet(null)} aria-label="Close"><X size={22} /></button>
+              <button className="ph-ico" onClick={() => p.onSheet(null)} aria-label={tr("Close")}><X size={22} /></button>
             </header>
             {p.sheet === 'chat' && <ChatBar {...p} />}
             <div className="ph-body" ref={chatRef} role="tabpanel">
@@ -235,7 +237,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
                 (log.length ? (
                   log.map((l, i) => <p key={i} className={`ph-msg ph-${l.role}`}>{l.text || '···'}</p>)
                 ) : (
-                  <p className="ph-empty">Your chats with Ultron show up here.</p>
+                  <p className="ph-empty">{tr("Your chats with Ultron show up here.")}</p>
                 ))}
               {p.sheet === 'activity' && p.activity}
               {p.sheet === 'pc' && p.pc}
