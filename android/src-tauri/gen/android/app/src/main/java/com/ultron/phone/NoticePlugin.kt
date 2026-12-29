@@ -1,11 +1,13 @@
 package com.ultron.phone
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.Resources
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -94,16 +96,26 @@ class NoticePlugin(private val activity: Activity) : Plugin(activity) {
         val who = (e.getCharSequence(Notification.EXTRA_TITLE) ?: talk?.conversationTitle)?.toString().orEmpty()
         if (who.isBlank() && text.isBlank()) return null
         val app = label(n.packageName)
+        // Then the title is only the app's name, and nobody can say who wrote.
+        val hidden = Build.VERSION.SDK_INT >= 35 && NoticeRules.isHidden(text, placeholder(), talk?.messages.orEmpty().map { m -> m.person?.name })
         return JSObject().apply {
             put("key", n.key)
             put("app", app)
-            put("who", who.take(80))
-            put("text", if (NoticeRules.hasCode("$who $text")) "" else text.take(600))
+            put("who", if (hidden) "" else who.take(80))
+            put("text", if (hidden || NoticeRules.hasCode("$who $text")) "" else text.take(600))
+            put("hidden", hidden)
             put("code", NoticeRules.hasCode("$who $text"))
             put("chat", talk != null || it.category == Notification.CATEGORY_MESSAGE)
-            put("canReply", answer(it) != null)
+            put("canReply", !hidden && answer(it) != null)
         }
     }
+
+    /** What Android 15 and newer put in place of a message they hide from other apps, in the phone's own language. */
+    @SuppressLint("DiscouragedApi") // Android has no public name for it
+    private fun placeholder(): String = try {
+        val android = Resources.getSystem()
+        android.getString(android.getIdentifier("redacted_notification_message", "string", "android"))
+    } catch (_: Resources.NotFoundException) { "" }
 
     private fun label(id: String): String = with(activity.packageManager) { try { getApplicationLabel(getApplicationInfo(id, 0)).toString() } catch (_: Exception) { "" } }
 
@@ -133,6 +145,13 @@ object NoticeRules {
     /** Not music, downloads or an app that is running, and not a group's summary: its messages are there one by one. */
     fun worthReading(flags: Int, category: String?): Boolean =
         flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY) == 0 && category !in QUIET
+
+    /**
+     * Android 15 hides messages it finds sensitive: every other app gets [placeholder] instead of the words.
+     * In a chat it also sends one message from a person without a name, which says it in any language.
+     */
+    fun isHidden(text: String, placeholder: String, senders: List<CharSequence?>): Boolean =
+        (placeholder.isNotBlank() && text.trim() == placeholder.trim()) || (senders.size == 1 && senders[0]?.isEmpty() == true)
 
     /** A login code or card number: others in the room shouldn't hear it. */
     fun hasCode(text: String): Boolean = PilotRules.redact(text) != text

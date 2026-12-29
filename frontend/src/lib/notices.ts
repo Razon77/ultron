@@ -4,7 +4,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 
-type Notice = { key: string; app: string; who: string; text: string; code: boolean; chat: boolean; canReply: boolean };
+type Notice = { key: string; app: string; who: string; text: string; code: boolean; hidden?: boolean; chat: boolean; canReply: boolean };
 type Ask = { do: 'read'; chats: boolean; from: string } | { do: 'reply'; to: string; text: string };
 
 // Not \W: that also strips Hindi letters.
@@ -49,6 +49,17 @@ const short = (s: string, most: number) => (s.length > most ? `${s.slice(0, most
 const speakable = (s: string) => s.replace(/https?:\/\/\S+/gi, 'a link').replace(/\s+/g, ' ').trim();
 const stop = (s: string) => (/[.!?…।]$/.test(s) ? s : `${s}.`);
 
+/** Android 15 and newer hide some messages from apps like Ultron, and who wrote them. */
+const secret = (app: string, many: number, chat: boolean) => {
+  const [what, it] = many > 1 ? [`${many} ${chat ? 'messages' : 'notifications'}`, 'them'] : [`this ${chat ? 'message' : 'notification'}`, 'it'];
+  return `Android hides ${what} from me. Open ${app || 'the app'} to read ${it}.`;
+};
+/** After "none from Ravi": one of these could be his. */
+const couldBe = (all: Notice[]) => {
+  const apps = [...new Set(all.filter((n) => n.hidden && n.chat).map((n) => n.app || 'another app'))];
+  return apps.length ? ` But Android hides a message in ${apps.join(' and ')} from me, and who sent it. Open ${apps.length > 1 ? 'them' : apps[0]} to see.` : '';
+};
+
 function line(n: Notice): string {
   const who = speakable(n.who);
   const text = short(speakable(n.text), 200);
@@ -60,10 +71,14 @@ function line(n: Notice): string {
 export function readOut(all: Notice[], ask: { chats: boolean; from: string }): string {
   const of = all.filter((n) => (!ask.chats || n.chat) && (!ask.from || isOf(n, ask.from)));
   const what = ask.chats ? 'message' : 'notification';
-  if (!of.length) return `No new ${what}s${ask.from ? ` from ${ask.from}` : ''}.`;
-  const more = of.length - MOST;
+  if (!of.length) return `No new ${what}s${ask.from ? ` from ${ask.from}` : ''}.${ask.from ? couldBe(all) : ''}`;
+  // What an app has hidden is said once, not once for each.
+  const same = (a: Notice, b: Notice) => a.hidden && b.hidden && a.app === b.app && a.chat === b.chat;
+  const lines = of.filter((n, i) => !n.hidden || of.findIndex((x) => same(x, n)) === i).slice(0, MOST)
+    .map((n) => (n.hidden ? { many: of.filter((x) => same(x, n)).length, say: `${n.app ? `${n.app}: ` : ''}${secret(n.app, of.filter((x) => same(x, n)).length, n.chat)}` } : { many: 1, say: line(n) }));
+  const more = of.length - lines.reduce((sum, l) => sum + l.many, 0);
   const count = of.length === 1 ? `One ${what}.` : `${of.length} ${what}s.`;
-  return [count, ...of.slice(0, MOST).map(line), more > 0 ? `And ${more} more. Say an app or a name to hear those.` : ''].filter(Boolean).join(' ');
+  return [count, ...lines.map((l) => l.say), more > 0 ? `And ${more} more. Say an app or a name to hear those.` : ''].filter(Boolean).join(' ');
 }
 
 const OFF = 'Allow Ultron on the page I opened, then ask me again. Android calls it notification access. I read them only when you ask, and no AI sees them.';
@@ -115,8 +130,8 @@ export async function noticeCommand(said: string, linked = false): Promise<strin
   const got = await notices().catch(() => null);
   if (!got || typeof got === 'string') return got;
   if (ask.do === 'read') return readOut(got, ask);
-  const from = got.filter((n) => n.canReply && !n.code && isOf(n, ask.to));
-  if (!from.length) return `I can only answer a message that is still in your notifications, and I see none from ${ask.to}.`;
+  const from = got.filter((n) => n.canReply && !n.code && !n.hidden && isOf(n, ask.to));
+  if (!from.length) return `I can only answer a message that is still in your notifications, and I see none from ${ask.to}.${couldBe(got)}`;
   const people = [...new Set(from.map((n) => n.who))];
   if (people.length > 1) return `Which one: ${people.slice(0, 4).join(', or ')}? Say the reply again with the full name.`;
   const n = from[0];

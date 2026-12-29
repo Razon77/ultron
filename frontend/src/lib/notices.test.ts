@@ -48,6 +48,22 @@ it('reads them out, the newest first', () => {
   expect(readOut([n({ text: 'word '.repeat(100) })], { chats: false, from: '' }).length).toBeLessThan(260);
 });
 
+it('says it when Android hides a message, never the placeholder', () => {
+  const secret = n({ app: 'Messages', who: '', text: '', hidden: true, canReply: false });
+  const all = { chats: false, from: '' };
+  expect(readOut([secret], all)).toBe('One notification. Messages: Android hides this message from me. Open Messages to read it.');
+  expect(readOut([secret, n({}), secret], all)).toBe('3 notifications. Messages: Android hides 2 messages from me. Open Messages to read them. WhatsApp: Ravi Kumar says, I am outside.');
+  expect(readOut([secret], { chats: true, from: 'Meera' })).toBe('No new messages from Meera. But Android hides a message in Messages from me, and who sent it. Open Messages to see.');
+  expect(readOut([secret], { chats: true, from: 'messages' })).toContain('Open Messages to read it.');
+});
+
+it('does not reply to a hidden message', async () => {
+  phone.list.items = [n({ app: 'Messages', who: '', text: '', hidden: true, canReply: true })];
+  expect(await noticeCommand('reply to Ravi: hello')).toContain('I see none from Ravi. But Android hides a message in Messages');
+  expect(await noticeCommand('reply to Messages: hello')).toContain('I see none from Messages');
+  expect(phone.sent).toEqual([]);
+});
+
 it('opens Android’s page when it is not allowed yet', async () => {
   phone.list = { state: 'off', items: [] };
   expect(await noticeCommand('read my notifications')).toContain('Allow Ultron');

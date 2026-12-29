@@ -198,7 +198,7 @@ When your PC is linked, it gets the commands. Add "on my phone" to do them on th
 2. Ultron reads the newest five. Say "Any messages from Ravi?" or "Read my WhatsApp messages" to hear only those.
 3. Say "Reply to Ravi that I'm on my way". Ultron repeats the message and the name. Say "Yes" or tap **Send it**, and only then it is sent.
 
-You can answer a message as long as it is still in your notifications. Login codes, and anything from bank and password apps, are never read aloud.
+You can answer a message as long as it is still in your notifications. Login codes, and anything from bank and password apps, are never read aloud. Android 15 and newer hide some messages from Ultron, and who sent them: then it tells you which app to open.
 
 If Android says "Restricted setting": open Android's **Settings > Apps > Ultron**, tap the three dots at the top right, then **Allow restricted settings**.
 
