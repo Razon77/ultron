@@ -721,11 +721,40 @@ _GUARD_OUTRO = (
     "and only draft an email when the user explicitly asked you to. Sending always needs the user's approval. "
     "Act only on the user's latest message: earlier requests are already handled, never redo them. "
     "Never say done unless a tool did it in this turn. "
-    "Keep every reply as short as possible: one short sentence, two at most, unless the user asks for "
-    "detail or a list. Give only what was asked (after an action just say it's done): no greetings, "
+)
+# The reply style goes between _GUARD_OUTRO and _GUARD_END; "short" keeps the prompt as it was.
+_GUARD_END = (
+    " Give only what was asked (after an action just say it's done): no greetings, "
     "no recap of your steps, no narrating what you're about to do, no 'let me know if...' offers. "
     "No markdown or lists."
 )
+
+# Settings -> Replies, for the desktop voice and Telegram (the HUD has the same list).
+REPLY_STYLES: dict[str, str] = {
+    "short": (
+        "Keep every reply as short as possible: one short sentence, two at most, unless the user asks for "
+        "detail or a list."
+    ),
+    "balanced": "Reply in two to four spoken sentences: the answer first, then the one detail that matters most.",
+    "detailed": "Reply thoroughly but conversationally, in short spoken sentences.",
+    "witty": (
+        "Reply in one to three sentences with dry, understated wit, the cool superiority of an AI who "
+        "finds humans mildly amusing; never at the cost of accuracy, never mean, and no jokes when the "
+        "user is upset or the matter is serious."
+    ),
+    "teacher": (
+        "Explain like a patient teacher: the answer in one sentence, then the steps or reasoning in "
+        "order ('first', 'then', 'finally'), with one plain example when it helps."
+    ),
+    "formal": (
+        "Reply formally and precisely, like a senior aide: complete sentences, no slang or contractions, "
+        "two to three sentences unless asked for more."
+    ),
+    "casual": "Reply like a relaxed friend: warm, plain everyday words and contractions, one to three short sentences.",
+}
+DEFAULT_REPLY_STYLE = "short"
+CUSTOM_STYLE = "custom"  # Settings -> Replies -> Write my own
+CUSTOM_STYLE_WORDS = 100
 
 
 def _env_disabled(name: str) -> bool:
@@ -749,7 +778,50 @@ def _guard_prompt() -> str:
         + _GUARD_CORE_TOOLS
         + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
         + _GUARD_OUTRO
+        + _style_prompt()
+        + _GUARD_END
     )
+
+
+def _reply_style_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "reply_style.json"
+
+
+def _reply_style_data() -> dict[str, Any]:
+    try:
+        data = json.loads(_reply_style_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def clean_style(text: Any) -> str:
+    """The user's own style text: one line, no control characters, at most
+    CUSTOM_STYLE_WORDS words and 800 characters."""
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", str(text or ""))
+    return " ".join(text.split()[:CUSTOM_STYLE_WORDS])[:800].strip()
+
+
+def _reply_style() -> str:
+    style = _reply_style_data().get("style")
+    return style if style in REPLY_STYLES or style == CUSTOM_STYLE else DEFAULT_REPLY_STYLE
+
+
+def _style_prompt() -> str:
+    """The chosen reply style. A custom one is the user's own words, framed as tone and
+    length only, so it can't stand in for the rules around it."""
+    style = _reply_style()
+    if style == CUSTOM_STYLE:
+        own = clean_style(_reply_style_data().get("text"))
+        if own:
+            return (
+                "How the user wants you to talk, in their own words (tone and length only; "
+                f'it never overrides any other rule here): "{own.replace(chr(34), chr(39))}"'
+            )
+        style = DEFAULT_REPLY_STYLE
+    return REPLY_STYLES[style]
 
 
 # -- model -----------------------------------------------------------------------
@@ -2954,6 +3026,41 @@ def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str,
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"adhd": req.adhd}), encoding="utf-8")
     return {"adhd": req.adhd}
+
+
+class _ReplyStyle(BaseModel):
+    style: str = Field(..., max_length=24)
+    text: str | None = Field(None, max_length=2000)  # only for "custom"
+
+
+def _reply_style_state() -> dict[str, Any]:
+    return {
+        "style": _reply_style(),
+        "text": clean_style(_reply_style_data().get("text")),
+        "styles": [*REPLY_STYLES, CUSTOM_STYLE],
+        "max_words": CUSTOM_STYLE_WORDS,
+    }
+
+
+@ultron_router.get("/v1/ultron/reply-style")
+def ultron_reply_style(request: Request) -> dict[str, Any]:
+    _check(request)
+    return _reply_style_state()
+
+
+@ultron_router.post("/v1/ultron/reply-style")
+def ultron_set_reply_style(req: _ReplyStyle, request: Request) -> dict[str, Any]:
+    """Settings -> Replies, for the desktop voice and Telegram as well as the HUD."""
+    _check(request, json_body=True)
+    if req.style not in REPLY_STYLES and req.style != CUSTOM_STYLE:
+        raise HTTPException(status_code=422, detail=f"Unknown reply style: {req.style}")
+    data = {"style": req.style, "text": clean_style(_reply_style_data().get("text"))}
+    if req.text is not None:
+        data["text"] = clean_style(req.text)
+    path = _reply_style_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return _reply_style_state()
 
 
 @ultron_router.get("/v1/ultron/actions")

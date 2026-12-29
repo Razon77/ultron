@@ -8,6 +8,7 @@ import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { awake, giveUp, playOut } from '../lib/awake';
 import { isHindi, replyIn, replyLanguage } from '../lib/language';
+import { capWords, CUSTOM_WORDS, REPLY_STYLES, replyStyleOf, wordCount, type ReplyStyle } from '../lib/replyStyles';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
@@ -90,9 +91,10 @@ export type Settings = {
   kokoroVoice: string;
   rate: number;
   model: 'ultron-free' | 'qwen3.5:2b';
-  replyStyle: 'short' | 'detailed';
+  replyStyle: ReplyStyle | 'custom';
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
+  customStyle: string; // Settings -> Replies -> Write my own (CUSTOM_WORDS words at most)
   autoListen: boolean; // start listening automatically without pressing Space
   wakeWord: boolean;
   sensitivity: number; // 1 (noisy room) .. 5 (quiet room)
@@ -114,6 +116,7 @@ const DEFAULTS: Settings = {
   replyStyle: 'short',
   callMe: 'sir',
   creator: '',
+  customStyle: '',
   autoListen: false,
   wakeWord: false,
   sensitivity: 3,
@@ -177,11 +180,8 @@ function loadSettings(): Settings {
 }
 
 /** brief: for Gemma on the phone, which reads its rules slowly and has no PC setup to explain. */
-function systemPrompt(s: Settings, brief = false): string {
-  const length =
-    s.replyStyle === 'short'
-      ? 'Reply in one to three short spoken sentences.'
-      : 'Reply thoroughly but conversationally, in short spoken sentences.';
+export function systemPrompt(s: Settings, brief = false): string {
+  const length = replyStyleOf(s).prompt;
   const language = replyLanguage(s.lang, brief);
   if (brief)
     return (
@@ -522,6 +522,24 @@ export function UltronPage() {
       .then((r) => r.ok || setAdhd(!on))
       .catch(() => setAdhd(!on));
   };
+  // Settings -> Replies is also kept on the PC for the desktop voice and Telegram. Sent only
+  // when changed here, so a choice made before this setting existed stays on this screen.
+  const repliesChanged = useRef(false);
+  const setReplies = (patch: Partial<Pick<Settings, 'replyStyle' | 'customStyle'>>) => {
+    repliesChanged.current = true;
+    update(patch);
+  };
+  useEffect(() => {
+    if (!repliesChanged.current || onPhone()) return;
+    const id = setTimeout(() => {
+      fetch(hub() + '/v1/ultron/reply-style', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ style: settings.replyStyle, text: capWords(settings.customStyle) }),
+      }).catch(() => undefined);
+    }, 600);
+    return () => clearTimeout(id);
+  }, [settings.replyStyle, settings.customStyle]);
   const toggleOwner = useCallback((on: boolean) => {
     if (on) {
       void fetch(hub() + '/v1/ultron/owner', { method: 'POST', headers: authHeaders() })
@@ -1218,7 +1236,7 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      const body = { model: s.model, messages, temperature: 0.6, max_tokens: s.replyStyle === 'short' ? 300 : 900 };
+      const body = { model: s.model, messages, temperature: 0.6, max_tokens: replyStyleOf(s).tokens };
       const routes: Array<[string, object, HeadersInit]> = !isSynced()
         ? [] // the phone's own brains answer below
         : onPhone()
@@ -2637,13 +2655,33 @@ export function UltronPage() {
 
             <label>
               <span>Replies</span>
-              <Tip text="How long Ultron's spoken answers are: short and snappy, or detailed.">
-                <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
-                  <option value="short">Short and snappy</option>
-                  <option value="detailed">Detailed</option>
+              <Tip text="How Ultron answers: length and tone. It also applies to the desktop voice and Telegram.">
+                <select value={settings.replyStyle === 'custom' ? 'custom' : replyStyleOf(settings).id} onChange={(e) => setReplies({ replyStyle: e.target.value as Settings['replyStyle'] })}>
+                  {(Object.keys(REPLY_STYLES) as ReplyStyle[]).map((k) => (
+                    <option key={k} value={k}>
+                      {REPLY_STYLES[k].label}
+                    </option>
+                  ))}
+                  <option value="custom">Write my own</option>
                 </select>
               </Tip>
             </label>
+            {settings.replyStyle === 'custom' && (
+              <>
+                <label>
+                  <span>
+                    How Ultron should talk <output>{wordCount(settings.customStyle)} / {CUSTOM_WORDS} words</output>
+                  </span>
+                  <textarea
+                    rows={4}
+                    value={settings.customStyle}
+                    onChange={(e) => setReplies({ customStyle: wordCount(e.target.value) > CUSTOM_WORDS ? capWords(e.target.value) : e.target.value })}
+                    placeholder="For example: talk like a calm ship's captain. Short answers, one dry joke at most."
+                  />
+                </label>
+                <p className="jv-hint">Tone and length only: safety rules and confirmations stay the same. It goes to the AI model with each question. Left empty, replies are short and snappy.</p>
+              </>
+            )}
 
             <label>
               Ultron calls you
@@ -3182,6 +3220,7 @@ const CSS = `
 .jv-drawer output{float:right;color:var(--text)}
 .jv-drawer select,.jv-drawer label>input:not([type]){height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font-size:15px}
 .jv-drawer input[type=range]{accent-color:var(--acc);height:28px}
+.jv-drawer textarea{padding:10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font:inherit;font-size:15px;resize:vertical}
 .jv-check{flex-direction:row!important;align-items:center;gap:12px!important;min-height:44px;color:var(--text)!important}
 .jv-check input{width:20px;height:20px;accent-color:var(--acc)}
 .jv-swatches{display:flex;gap:12px}
