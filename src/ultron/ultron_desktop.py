@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import first_run, voice_id
+from ultron import desktop_orb, first_run, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -1117,8 +1117,9 @@ def float_hud(on: bool) -> None:
         _HUD_RECT.clear()
 
 
-def orb_frames(state: str, size: int):
-    """The floating orb: loops rendered from the HUD's v3 neural orb (scripts/make_widget_orb.py)."""
+def orb_frames(state: str, size: int, tint: str | None = None):
+    """The floating orb: loops rendered from the HUD's v3 neural orb (scripts/make_widget_orb.py).
+    *tint* (#rrggbb, Settings -> Desktop orb) recolours the red orb; None keeps it as it is."""
     from PIL import Image, ImageOps, ImageSequence
 
     look = {
@@ -1139,8 +1140,21 @@ def orb_frames(state: str, size: int):
                     "RGBA",
                     (*ImageOps.grayscale(f).convert("RGB").split(), f.getchannel("A")),
                 )
+            elif tint:
+                f = tint_frame(f, tint)
             frames.append(f)
     return frames
+
+
+def tint_frame(f, hex_colour: str):
+    """The red orb frame in another colour: its brightness mapped from black through the
+    colour to white, so the core still burns hot and the edges stay dark."""
+    from PIL import Image, ImageOps
+
+    mid = tuple(int(hex_colour[i : i + 2], 16) for i in (1, 3, 5))
+    grey = ImageOps.grayscale(f.convert("RGB")).point(lambda v: min(255, v * 2))
+    rgb = ImageOps.colorize(grey, black=(0, 0, 0), white=(255, 255, 255), mid=mid, midpoint=150)
+    return Image.merge("RGBA", (*rgb.split(), f.getchannel("A")))
 
 
 def widget_label_font(size: int) -> tuple[str, int, str]:
@@ -1183,7 +1197,10 @@ class Widget:
             if IS_WIN
             else self.root.winfo_fpixels("1i")
         )
-        self.SIZE = round(96 * dpi / 96)  # same look at any display scale
+        self.dpi = dpi
+        self.style = desktop_orb.load_style()  # Settings -> Desktop orb
+        self.style_seen = self._style_mtime()
+        self.SIZE = round(desktop_orb.orb_size(self.style) * dpi / 96)  # same look at any display scale
         self.win = tk.Toplevel(self.root)
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True, "-alpha", 0.4)
@@ -1204,12 +1221,13 @@ class Widget:
         # "ULTRON" under the orb — shadow first for legibility on any wallpaper.
         font = widget_label_font(self.SIZE)
         ty = self.SIZE + self.LABEL_H // 2
-        self.canvas.create_text(
+        self.shadow = self.canvas.create_text(
             self.SIZE // 2 + 1, ty + 1, text="ULTRON", fill="#1a0202", font=font
         )
-        self.canvas.create_text(
+        self.label = self.canvas.create_text(
             self.SIZE // 2, ty, text="ULTRON", fill="#ff3b2e", font=font
         )
+        self._apply_label()
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
         # keep it on screen, counting every monitor (the virtual desktop)
@@ -1227,25 +1245,8 @@ class Widget:
         self.tick, self.press, self.shown = 0, None, None
         # Rendering all looks takes a few seconds, so do it off the UI thread.
         self.pil: dict[str, list] = {}
-
-        def render():
-            try:
-                for st in (
-                    "idle",
-                    "starting",
-                    "paused",
-                    "hearing",
-                    "speaking",
-                    "thinking",
-                    "follow",
-                    "error",
-                    "failed",
-                ):
-                    self.pil[st] = orb_frames(st, self.SIZE)
-            except Exception:
-                log.exception("Orb rendering failed")
-
-        threading.Thread(target=render, daemon=True, name="ultron-orb").start()
+        self.render_gen = 0
+        self._render()
         if IS_WIN:  # Pilot (and its pill) is Windows-only for now
             self._pill_init(tk, sw)
         self.menu = tk.Menu(self.win, tearoff=0)
@@ -1260,11 +1261,76 @@ class Widget:
             self.canvas.bind(ev, fn)
         self._frame()
 
+    # -- Settings -> Desktop orb ------------------------------------------------------
+
+    def _render(self) -> None:
+        """Render every state's loop off the UI thread, in the current size and colour."""
+        size, tint = self.SIZE, desktop_orb.tint_of(self.style)
+        self.render_gen += 1
+        gen = self.render_gen
+
+        def render():
+            try:
+                for st in (
+                    "idle",
+                    "starting",
+                    "paused",
+                    "hearing",
+                    "speaking",
+                    "thinking",
+                    "follow",
+                    "error",
+                    "failed",
+                ):
+                    frames = orb_frames(st, size, tint)
+                    if gen != self.render_gen:  # a newer size or colour was picked
+                        return
+                    self.pil[st] = frames
+            except Exception:
+                log.exception("Orb rendering failed")
+
+        threading.Thread(target=render, daemon=True, name="ultron-orb").start()
+
+    def _apply_label(self) -> None:
+        text = desktop_orb.label_text(self.style)
+        self.canvas.itemconfigure(self.label, text=text, fill=desktop_orb.label_colour(self.style))
+        self.canvas.itemconfigure(self.shadow, text=text)
+
+    @staticmethod
+    def _style_mtime() -> float:
+        try:
+            return desktop_orb.style_file().stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def _restyle(self) -> None:
+        """Pick up a change from Settings -> Desktop orb (checked about once a second)."""
+        seen = self._style_mtime()
+        if seen == self.style_seen:
+            return
+        self.style_seen = seen
+        old, self.style = self.style, desktop_orb.load_style()
+        size = round(desktop_orb.orb_size(self.style) * self.dpi / 96)
+        resized = size != self.SIZE
+        if resized:
+            self.SIZE, self.LABEL_H = size, round(size * 0.3)
+            self.canvas.configure(width=size, height=size + self.LABEL_H)
+            ty, font = size + self.LABEL_H // 2, widget_label_font(size)
+            self.canvas.coords(self.shadow, size // 2 + 1, ty + 1)
+            self.canvas.coords(self.label, size // 2, ty)
+            self.canvas.itemconfigure(self.shadow, font=font)
+            self.canvas.itemconfigure(self.label, font=font)
+            self.win.geometry(f"{size}x{size + self.LABEL_H}+{self.win.winfo_x()}+{self.win.winfo_y()}")
+        if resized or desktop_orb.tint_of(self.style) != desktop_orb.tint_of(old):
+            self.frames, self.pil = {}, {}
+            self._render()
+        self._apply_label()
+
     def _pill_init(self, tk, sw: int) -> None:  # noqa: ANN001
         """Pilot mode's pill (drawn by pilot_pill): top centre, see-through to clicks."""
         from ultron import pilot_pill
 
-        self.pill_k = self.SIZE / 96
+        self.pill_k = self.dpi / 96  # the display scale, whatever size the orb is
         w, h = round(pilot_pill.W * self.pill_k), round(pilot_pill.H * self.pill_k)
         self.pill = tk.Toplevel(self.root)
         self.pill.overrideredirect(True)
@@ -1335,8 +1401,17 @@ class Widget:
         if visible != self.shown:
             (self.win.deiconify if visible else self.win.withdraw)()
             self.shown = visible
+        self.tick_style = getattr(self, "tick_style", 0) + 1
+        if self.tick_style % 14 == 0:  # about once a second
+            try:
+                self._restyle()
+            except Exception:
+                log.exception("Desktop orb restyle failed")
         if visible:
-            self.win.attributes("-topmost", True, "-alpha", self.ALPHA[state])
+            alpha = self.ALPHA[state]
+            if state == "idle":  # Settings -> Desktop orb; 90% by default, as before
+                alpha = self.style["idle_opacity"] / 100
+            self.win.attributes("-topmost", True, "-alpha", alpha)
             from PIL import ImageTk
 
             for st in (
