@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { tr } from '../lib/ui';
 import { X } from 'lucide-react';
-import { isBlack, type Cam } from '../lib/phone';
+import { ALLOW_CAMERA, isBlack, type Cam } from '../lib/phone';
 import { visionFrame } from './VisionMode';
 
 /**
@@ -124,7 +124,7 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
         const name = (e as Error).name;
         setNote(
           name === 'NotAllowedError'
-            ? tr("Ultron needs the camera. Allow it in Android Settings, Apps, Ultron, Permissions.")
+            ? `${tr('Ultron needs the camera.')} ${tr(ALLOW_CAMERA())}`
             : name === 'OverconstrainedError' || name === 'NotFoundError'
               ? `This phone has no ${cam === 'front' ? 'front' : 'back'} camera.`
               : tr("The camera didn’t start. Close other camera apps and try again."),

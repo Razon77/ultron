@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { tr } from '../lib/ui';
 import { ArrowDown, Check, X } from 'lucide-react';
 import { errorText } from '../lib/brain';
-import { onPhone } from '../lib/phone';
+import { onNativePhone } from '../lib/phone';
 import { checkIsDue, download, findUpdate, install, lastFound, later, mayAsk, phoneApp, type Update } from '../lib/update';
 
 type Step = 'none' | 'checking' | 'newest' | 'found' | 'loading' | 'ready' | 'failed';
@@ -19,7 +19,7 @@ export function useUpdate(free: boolean) {
   const busy = useRef(false);
 
   const check = useCallback(async (byHand: boolean) => {
-    if (!onPhone() || busy.current) return;
+    if (!onNativePhone() || busy.current) return;
     busy.current = true;
     if (byHand) (setStep('checking'), setError(''));
     try {

@@ -1390,4 +1390,11 @@ export const SK_UI: Record<string, string> = {
   "Apps and pages opened": "Otvorené appky a stránky",
   "Questions answered": "Zodpovedané otázky",
   "Other jobs done": "Ďalšie hotové úlohy",
+  "Not linked": "Neprepojené",
+  "Italiano": "Taliančina",
+  "Ultron needs the camera.": "Ultron potrebuje kameru.",
+  "Allow it in Android Settings, Apps, Ultron, Permissions.": "Povoľte ju v Nastaveniach Androidu: Aplikácie, Ultron, Povolenia.",
+  "Allow it for this page in your browser’s settings, then open the camera again.": "Povoľte ju pre túto stránku v nastaveniach prehliadača a potom kameru znova otvorte.",
+  "What you can say, privacy, source code": "Čo môžete hovoriť, súkromie, zdrojový kód",
+  "My camera shows me nothing. Allow the camera for this page, or close it and open it again.": "Moja kamera nič nevidí. Povoľte pre túto stránku kameru, alebo ju zatvorte a znova otvorte.",
 };
