@@ -63,7 +63,8 @@ it('tells the AI what it is, that it is untrusted, and when the page was not ope
 
 it('says which language to translate into', async () => {
   const s = await got({ text: 'Hola' });
-  expect(shareNote(s, '', 100, 'en-IN')).toContain('own language is English');
-  expect(shareNote(s, '', 100, 'hi-IN')).toContain('own language is Hindi');
-  expect(shareNote(s, '', 100, 'es-ES')).toContain('own language is Spanish');
+  expect(shareNote(s, '', 100, 'en-IN', 'Translate this into my language.')).toContain('own language is English');
+  expect(shareNote(s, '', 100, 'hi-IN', 'Translate this into my language.')).toContain('own language is Hindi');
+  expect(shareNote(s, '', 100, 'es-ES', 'Translate this into my language.')).toContain('own language is Spanish');
+  expect(shareNote(s, '', 100, 'hi-IN', 'Write a short, friendly reply to this.')).not.toContain('language');
 });

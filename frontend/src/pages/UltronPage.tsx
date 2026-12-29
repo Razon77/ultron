@@ -1174,7 +1174,7 @@ export function UltronPage() {
         historyRef.current = historyRef.current.slice(-1);
       }
       const page = item ? await readLink(item) : '';
-      const looked = item ? memoryNote() + shareNote(item, page, 12_000, s.lang) : onNativePhone() && !synced ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
+      const looked = item ? memoryNote() + shareNote(item, page, 12_000, s.lang, text) : onNativePhone() && !synced ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
       if (runId !== runIdRef.current) return;
       const language = replyIn(text, s.lang);
       const messages = [{ role: 'system', content: systemPrompt(s) + looked + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
@@ -1370,7 +1370,7 @@ export function UltronPage() {
         setLocal(route.name === 'Gemma');
         try {
           // Gemma gets the short rules and no worked example: every word costs it time.
-          const asked = route.name === 'Gemma' ? [{ role: 'system', content: systemPrompt(s, true) + (item ? shareNote(item, page, 5000, s.lang) : looked) + language }, ...historyRef.current.slice(-HISTORY_LIMIT)] : messages;
+          const asked = route.name === 'Gemma' ? [{ role: 'system', content: systemPrompt(s, true) + (item ? shareNote(item, page, 5000, s.lang, text) : looked) + language }, ...historyRef.current.slice(-HISTORY_LIMIT)] : messages;
           for await (const delta of answer(route, asked, image, abort.signal)) {
             if (runId !== runIdRef.current) return;
             feed(delta);
