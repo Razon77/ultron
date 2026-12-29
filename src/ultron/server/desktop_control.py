@@ -18,6 +18,7 @@ import ctypes.wintypes as w
 import functools
 import math
 import re
+import sys
 import time
 from typing import Any, NamedTuple
 
@@ -184,12 +185,16 @@ _RISKY = re.compile(
 _TEXT_BOXES = {"Edit", "Document", "ComboBox"}
 _RISKY_KEYS = {
     "alt+f4",
+    "ctrl+a",
     "ctrl+w",
     "ctrl+shift+w",
     "shift+delete",
     "delete",
     "ctrl+shift+delete",
     "ctrl+alt+delete",
+    "backspace",
+    "shift+backspace",
+    "ctrl+backspace",
     "win+l",
 }
 # Enter in a message or post box sends it (Ctrl+Enter on X, Enter in chats and comment
@@ -252,6 +257,13 @@ _VK.update({f"f{i}": 0x6F + i for i in range(1, 13)})
 
 _user32 = ctypes.windll.user32
 _kernel32 = ctypes.windll.kernel32
+
+# uiautomation keeps one COM client for the whole process, but tools run on many server
+# threads. By default COM ties the client to the thread that made it, and the server
+# crashed when that thread closed COM while another was reading (issue #304). comtypes
+# reads this flag: every thread shares one apartment, held open while Ultron runs.
+sys.coinit_flags = 0  # COINIT_MULTITHREADED
+ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
 
 
 # -- real input --------------------------------------------------------------------

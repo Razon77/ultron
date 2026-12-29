@@ -1,5 +1,7 @@
 # Open Ultron for Android
 
+**New here? Start with the [Android setup guide](../docs/getting-started/android.md).**
+
 The Ultron HUD on your phone. It runs in two modes and switches by itself:
 
 - **Linked to your PC**: when the PC answers over Tailscale, the phone uses the PC's
@@ -30,10 +32,10 @@ OmniRoute runs on a PC: link the phone to use it.
 
 1. Install [Tailscale](https://tailscale.com/download) on the PC and the phone, and sign
    in to the same account on both.
-2. On the PC, in a terminal: `tailscale serve --bg 8001` (8001 is Ultron's API port;
-   use yours). Only devices on your tailnet can reach it.
-3. In the Ultron HUD on the PC: Settings > Phone > **Pair my phone**. It shows a QR code.
-4. On the phone, open Ultron: Settings > Your PC > Linked to my PC > **Scan the QR code**, and say yes to linking.
+2. In the Ultron HUD on the PC: Settings > Phone > **Pair my phone**. It shows a QR code and points
+   Tailscale at Ultron's port, whichever it is. Ultron does that again at each start if the port
+   changed. Only devices on your tailnet can reach it.
+3. On the phone, open Ultron: Settings > Your PC > Linked to my PC > **Scan the QR code**, and say yes to linking.
    (Or type in the PC address and pairing key shown under the code.)
 
 Tap the core to talk. **Unpair all phones** on the PC locks every phone out at once.
@@ -54,7 +56,7 @@ Tap the core to talk. **Unpair all phones** on the PC locks every phone out at o
 
 These work at once, without an AI key or internet: "open WhatsApp", "set an alarm for 7:30 am", "set a
 timer for 10 minutes", "pause", "next song", "volume 40", "turn on the flashlight", "what's my battery",
-"remind me to call Mom at 5 pm", "open Wi-Fi settings", "call 98765 43210" (you press call). "Play …" needs your music app or YouTube.
+"remind me to call Mom at 5 pm", "open Wi-Fi settings", "call 98765 43210" (you press call), "morning brief" (see below). "Play …" needs your music app or YouTube.
 Linked to your PC, the PC gets these; add "on my phone" to do them here.
 
 ## Routines
@@ -78,6 +80,16 @@ The phone looks things up itself, with any AI, Gemma too: "weather in Pune", "wh
   Other questions go only to your AI.
 - What you asked it to remember stays on the phone and is given to your AI with each question. Passwords, codes
   and card numbers are never kept.
+
+### Morning brief
+
+"Morning brief" tells you the day, the weather, three headlines, and your battery when it is under 30 percent. It needs
+internet, but no AI key and no new permission.
+
+- Say "morning brief for Pune" once: the phone keeps that city, or the last one you asked the weather for.
+- It can be a step in a routine: "when I wake up, volume 40 and morning brief", then "good morning".
+- Linked to your PC, the PC gives its own brief, with your mail and calendar. "Morning brief on my phone" gives this one.
+- The city goes to Open-Meteo and the headlines come from Google News. Nothing goes to an AI.
 
 ## Pilot (Android 11 or newer)
 
