@@ -12,7 +12,7 @@ import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
 import { SupportBill } from '../components/SupportBill';
-import { billDue, billShown, loadBill, type Bill } from '../lib/supportStats';
+import { tipDue, tipShown } from '../lib/supportStats';
 import { finishedPauseMs, firstClause, oneAtATime, onlyEnglish, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from '../lib/utterance';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
 import { useSupporter } from '../lib/early';
@@ -305,13 +305,10 @@ export function UltronPage() {
   );
   const [local, setLocal] = useState(false); // Gemma, on this phone, is answering
   const closeSetup = () => (localStorage.setItem('ultron.setup', '1'), setSetup(null));
-  // Your month as a bill of zero, with room for a tip. On the PC it shows itself at times (billDue); a phone only shows it when asked.
-  const [support, setSupport] = useState<Bill | null>(null);
-  const openSupport = () => void loadBill().then(setSupport);
-  useEffect(() => {
-    if (!onPhone()) void loadBill().then((b) => billDue(b) && setSupport(b));
-  }, []);
-  const closeSupport = () => (billShown(), setSupport(null));
+  // The tip pop-up. On the PC it shows itself once a day (tipDue); a phone only shows it when asked.
+  const [support, setSupport] = useState(false);
+  const openSupport = () => setSupport(true);
+  const closeSupport = () => (tipShown(), setSupport(false));
   const closeSupportRef = useRef(closeSupport);
   closeSupportRef.current = closeSupport;
   const voiceSetupSeen = useRef(-1); // -1: not polled yet
@@ -383,6 +380,10 @@ export function UltronPage() {
     return () => clearTimeout(quiet);
   }, [flying, phase]);
   const [log, setLog] = useState<Line[]>([]);
+  // Looks again whenever the chat grows: at the start Ultron's server may not answer yet. Never over an answer or Pilot.
+  useEffect(() => {
+    if (!onPhone() && phase !== 'thinking' && phase !== 'speaking' && !pilot && tipDue(log)) setSupport(true);
+  }, [log, phase, pilot]);
   const [chats, setChats] = useState<Chats>(readChats); // the phone's saved chats
   const [errorReport, setErrorReport] = useState<ErrorReportInput | null>(null);
   // Phone app: 'synced' = the PC answers (its brain, voice, history); else 'standalone'.
@@ -2434,7 +2435,6 @@ export function UltronPage() {
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
       {pilotCard && (
         <SupportBill
-          bill={{ rows: [], total: 0 }}
           title="Pilot is a premium feature. You get it free."
           onClose={() => setPilotCard(null)}
           foot={<PilotButton state={pilotCard} onStart={() => (setPilotCard(null), setFlying(true))} />}
@@ -2442,11 +2442,12 @@ export function UltronPage() {
           <a className="jv-reset" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
             ⭐ Star on GitHub
           </a>
+          <Instagram className="jv-reset" />
           <PilotAbout state={pilotCard} onRun={(task) => (setPilotCard(null), ask(task))} />
         </SupportBill>
       )}
       {support && tour === null && (
-        <SupportBill bill={support} onClose={closeSupport}>
+        <SupportBill onClose={closeSupport}>
           <a className="jv-reset" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
             ⭐ Star on GitHub
           </a>
@@ -2944,22 +2945,18 @@ const CSS = `
 .jv-deps .ok{color:var(--acc)}
 .jv-deps .off{color:var(--muted);opacity:.8}
 .jv-deps .bad{color:#ff6b5e}
-.jv-panel.jv-bill{position:relative;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:40px;align-items:center;width:min(900px,calc(100% - 32px));max-height:calc(100% - 32px);overflow-y:auto;padding:36px 40px;color:var(--text)}
+.jv-panel.jv-bill{position:relative;width:min(520px,calc(100% - 32px));max-height:calc(100% - 32px);overflow-y:auto;padding:32px 36px;color:var(--text)}
 .jv-panel.jv-bill::after{bottom:0;right:0}.jv-bill-x{position:absolute;top:12px;right:12px;z-index:1}
-.jv-receipt{--z:7px;background:#f7f1e6;color:#241c19;font:13px/1.6 "Cascadia Mono",Consolas,monospace;padding:24px 24px 32px;transform:rotate(-2deg);-webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/calc(2*var(--z)) 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/calc(2*var(--z)) 100%}
-.jv-receipt b{display:block;text-align:center;font-size:22px;letter-spacing:.24em;margin-right:-.24em}.jv-receipt p{margin:0;text-align:center}
-.jv-receipt dl{margin:12px 0 0;padding-top:12px;border-top:2px dashed #b5a798}.jv-receipt dl div{display:flex;justify-content:space-between;gap:12px}.jv-receipt dd{margin:0}
-.jv-receipt .jv-owe{font-size:24px;font-weight:700;margin-bottom:6px}
 .jv-bill-ask{display:flex;flex-direction:column;gap:14px;min-width:0}.jv-bill .jv-bill-ask h2{margin:0;font:650 32px/1.15 "Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;text-transform:none;color:var(--text);text-wrap:balance}
 .jv-bill-ask p{margin:0;font-size:15px;color:color-mix(in srgb,var(--text) 80%,transparent);overflow-wrap:anywhere}.jv-bill-ask img{width:150px;height:150px;flex:none;border-radius:10px}
-.jv-tips{display:flex;gap:10px}.jv-tips button{flex:1;min-width:0;padding:10px 4px;border:1.5px solid var(--line);border-radius:12px;background:none;color:var(--text);font:650 19px "Segoe UI",system-ui,sans-serif;cursor:pointer}
-.jv-tips small{display:block;font-weight:400;font-size:12px;color:color-mix(in srgb,var(--text) 75%,transparent)}.jv-tips button:first-child small{height:17px;line-height:17px}.jv-tips [aria-pressed=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.jv-treat{display:flex;align-items:center;gap:18px;padding-right:44px}.jv-treat svg{width:104px;height:100px;flex:none;animation:jv-treat .5s cubic-bezier(.2,1.5,.4,1)}.jv-treat b{display:block;font-size:1.5em;color:color-mix(in srgb,var(--acc) 45%,#ffd9a8);animation:jv-treat .5s cubic-bezier(.2,1.5,.4,1)}
+.jv-steam{fill:none;stroke:#ffe9dc;stroke-width:3;stroke-linecap:round;stroke-dasharray:14 8;opacity:.7;animation:jv-steam 1.2s linear infinite}@keyframes jv-steam{to{stroke-dashoffset:-22}}@keyframes jv-treat{from{opacity:0;transform:translateY(14px) scale(.8)}}@media(prefers-reduced-motion:reduce){.jv-treat *{animation:none}}
 .jv-bill-free{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.jv-bill .jv-reset{display:inline-flex;align-items:center;justify-content:center;padding:0 16px;font-size:13px;text-decoration:none;color:var(--text)}
 .jv-pay{display:flex;gap:18px;align-items:center}.jv-pay>div{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
-.jv-bill-free{padding-top:14px;border-top:1px solid var(--line)}
+.jv-bill-free{padding-top:14px;border-top:1px solid var(--line)}.jv-bill-free .jv-later{align-self:center}
 .jv-hint a{color:color-mix(in srgb,var(--acc) 55%,#fff)}.jv-later{align-self:flex-start;padding:0;background:none;border:none;color:var(--muted);text-decoration:underline dotted;cursor:pointer;font:inherit;font-size:13px}
-@media(max-width:720px){.jv-panel.jv-bill{grid-template-columns:minmax(0,1fr);gap:12px;padding:16px 18px}.jv-receipt{width:calc(100% - 56px);padding:12px 16px 20px;font-size:11px;line-height:1.4}.jv-receipt b{font-size:16px}.jv-receipt dl{margin-top:6px;padding-top:6px}.jv-receipt .jv-owe{font-size:18px;margin:6px 0 0}.jv-receipt .jv-owe+p{display:none}.jv-bill-ask{gap:10px}.jv-bill .jv-bill-ask h2{font-size:21px}.jv-bill-ask p{font-size:13.5px}.jv-tips{gap:6px}.jv-tips button{padding:7px 2px;font-size:17px}.jv-pay{gap:12px}.jv-pay>div{gap:7px}.jv-bill-ask img{width:116px;height:116px}.jv-bill-free{gap:8px;padding-top:10px}.jv-bill .jv-bill-free .jv-reset{padding:0 11px;font-size:12px}}
-.jv-panel.jv-bill-footed{display:block}.jv-bill-footed .jv-bill-ask{margin-top:12px}.jv-bill-foot{position:sticky;bottom:-16px;margin:12px -18px -16px;padding:10px 18px 14px;background:linear-gradient(#0000,#170808 22%)}.jv-bill-foot .ph-start{width:100%;margin:0}
+@media(max-width:720px){.jv-panel.jv-bill{padding:16px 18px}.jv-bill-ask{gap:10px}.jv-bill .jv-bill-ask h2{font-size:21px}.jv-bill-ask p{font-size:13.5px}.jv-treat{gap:12px;padding-right:0}.jv-treat svg{width:72px;height:69px}.jv-pay{gap:12px}.jv-pay>div{gap:7px}.jv-bill-ask img{width:116px;height:116px}.jv-bill-free{gap:8px;padding-top:10px}.jv-bill .jv-bill-free .jv-reset{padding:0 11px;font-size:12px}}
+.jv-bill-foot{position:sticky;bottom:-16px;margin:12px -18px -16px;padding:10px 18px 14px;background:linear-gradient(#0000,#170808 22%)}.jv-bill-foot .ph-start{width:100%;margin:0}
 .jv-pair code{user-select:all;word-break:break-all;color:var(--acc)}
 .jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);pointer-events:none;animation:jv-splash 2.6s ease forwards}
 .jv-splash .jv-brand{font-size:34px}
