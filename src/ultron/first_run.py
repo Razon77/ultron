@@ -71,7 +71,7 @@ CHOICES: tuple[Choice, ...] = (
     Choice("Local only: Ollama on this PC, no cloud"),
     # Last, so the numbers above stay the ones people know.
     Choice(
-        "Flatkey: DeepSeek, Kimi, Qwen, GLM and others with one key (paid)",
+        "Flatkey: AI infrastructure, one key for image, video and text models (paid)",
         "flatkey",
         "https://console.flatkey.ai/keys",
     ),
