@@ -3,7 +3,8 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
-import { cameraCommand, checkLink, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats, renameChat, saveTurn, setLines, switchChat, type ChatLine, type Chats } from '../lib/chats';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { awake, giveUp, playOut } from '../lib/awake';
 import { isHindi, replyIn, replyLanguage } from '../lib/language';
@@ -18,7 +19,7 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
-import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
+import { PhoneHud, PilotAbout, PilotButton, useBack, type PilotCard, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
@@ -82,7 +83,7 @@ const isMaleVoice = (id: string) => id[1] === 'm';
 export type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES' | 'it-IT';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -130,6 +131,10 @@ const RING_S = MAX_UTTERANCE_MS / 1000 + 2;
 const HISTORY_LIMIT = 12;
 const FRESH_KEY = 'ultron.freshFrom'; // history before this (unix s) isn't sent to the model
 const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\W*$|^\W*(ultron\W+)?forget (this|our) (conversation|chat)\W*$/i;
+const asLog = (lines: (ChatLine & { from?: string })[]): Line[] => lines.map((e) => ({ role: e.role, text: e.text, meta: e.from === 'phone' ? 'phone' : undefined }));
+/** What the model gets of an earlier chat: nothing from before the last "new conversation". */
+const asHistory = (lines: ChatLine[]) =>
+  lines.filter((e) => e.ts > Number(localStorage.getItem(FRESH_KEY) || 0)).slice(-10).map((e) => ({ role: e.role === 'ultron' ? 'assistant' : 'user', content: e.text }));
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
@@ -316,7 +321,7 @@ export function UltronPage() {
   const [flying, setFlying] = useState(false);
   const flyingRef = useRef(flying);
   flyingRef.current = flying;
-  const [pilotCard, setPilotCard] = useState<'old' | 'off' | 'ready' | null>(null);
+  const [pilotCard, setPilotCard] = useState<PilotCard | null>(null); // the tip banner at every tap on Pilot, with Pilot's own button under it
   useEffect(() => (pilotCard === 'off' ? whenPilotReady(() => setPilotCard('ready')) : undefined), [pilotCard]);
   const tapPilot = () => (flyingRef.current ? setFlying(false) : void pilotState().then(setPilotCard));
   const togglePilot = () =>
@@ -374,6 +379,7 @@ export function UltronPage() {
     return () => clearTimeout(quiet);
   }, [flying, phase]);
   const [log, setLog] = useState<Line[]>([]);
+  const [chats, setChats] = useState<Chats>(readChats); // the phone's saved chats
   const [errorReport, setErrorReport] = useState<ErrorReportInput | null>(null);
   // Phone app: 'synced' = the PC answers (its brain, voice, history); else 'standalone'.
   const [link, setLinkState] = useState<'pc' | 'synced' | 'standalone'>(onPhone() ? 'standalone' : 'pc');
@@ -391,17 +397,39 @@ export function UltronPage() {
     setSupKey('');
     return true;
   };
+  /** Change the saved chats, or say why that failed. */
+  const keepChats = useCallback((change: () => Chats): boolean => {
+    try {
+      setChats(change());
+      return true;
+    } catch {
+      setLog((l) => [...l, { role: 'system', text: 'This phone has no room left for chats, so this isn’t saved. Delete an old chat first.' }]);
+      return false;
+    }
+  }, []);
+  /** The open chat's lines, after bringing the main chat up to date with the PC's shared history. */
+  const pullChat = useCallback(async () => {
+    const past = (await fetchHistory(MAX_LINES)).filter((e) => e.ts > readChats().clearedAt);
+    const main = readChats().list.find((c) => c.id === MAIN)!;
+    if (past.length && (isSynced() || !main.lines.length)) keepChats(() => setLines(MAIN, past.map(({ ts, role, text }) => ({ ts, role, text }))));
+    return openChat().lines;
+  }, [keepChats]);
   const relink = useCallback(async () => {
+    // Phone: show the saved chat at once; finding out that the PC is off takes a few seconds.
+    const run = runIdRef.current;
+    const seen = onPhone() ? asLog(openChat().lines) : [];
+    const known = onPhone() ? asHistory(openChat().lines) : [];
+    if (onPhone()) setLog((l) => (l.length ? l : seen));
+    if (!historyRef.current.length) historyRef.current = known;
     const ok = await checkLink();
     if (onPhone()) setLinkState(ok ? 'synced' : 'standalone');
     // Shared chat: show where you left off (on the PC or the phone), and remember it.
-    const past = await fetchHistory();
-    setLog((l) => (l.length ? l : past.map((e) => ({ role: e.role, text: e.text, meta: e.from === 'phone' ? 'phone' : undefined }))));
-    const fresh = Number(localStorage.getItem(FRESH_KEY) || 0); // "new conversation"
-    if (!historyRef.current.length)
-      historyRef.current = past.filter((e) => e.ts > fresh).slice(-10).map((e) => ({ role: e.role === 'ultron' ? 'assistant' : 'user', content: e.text }));
+    const past = onPhone() ? await pullChat() : await fetchHistory();
+    const lines = asLog(past);
+    setLog((l) => (l.length && l !== seen ? l : lines));
+    if (!historyRef.current.length || (historyRef.current === known && run === runIdRef.current)) historyRef.current = asHistory(past);
     return ok;
-  }, []);
+  }, [pullChat]);
   useEffect(() => {
     let dead = false;
     void hydrateVault().then(() => {
@@ -718,7 +746,7 @@ export function UltronPage() {
     setPhase(p);
   }, []);
 
-  const say = useCallback((line: Line) => setLog((l) => [...l.slice(-60), line]), []);
+  const say = useCallback((line: Line) => setLog((l) => [...l.slice(onPhone() ? -MAX_LINES : -60), line]), []);
 
   // ---------------------------------------------------------------- recording
   /** The local ears (Whisper): the loop below watches the mic level for a sentence. */
@@ -1104,19 +1132,25 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (onWebPhone() && !isSynced() && !(await relink())) {
+      const back = !onWebPhone() || isSynced() || (await relink());
+      if (runId !== runIdRef.current) return;
+      if (!back) {
         say({ role: 'system', text: loadLink().key ? 'Your PC isn’t answering. Check that it is on, Ultron is running, and Tailscale is connected on both.' : 'Link your PC first: Settings, Your PC.' });
         abortRef.current = null;
         return resume();
       }
       if (NEW_CHAT.test(text)) {
+        if (onPhone()) {
+          if (!keepChats(newChat)) return resume();
+          setLog([]);
+        } else localStorage.setItem(FRESH_KEY, String(Date.now() / 1000));
         historyRef.current = [];
         replyRef.current = '';
-        localStorage.setItem(FRESH_KEY, String(Date.now() / 1000));
         say({ role: 'ultron', text: 'Fresh start.' });
         abortRef.current = null;
         return resume();
       }
+      const chat = readChats().open;
       // The last reply was cut off by this question: keep what it said, so the model
       // knows that turn happened (otherwise it redoes old requests).
       const h = historyRef.current;
@@ -1248,7 +1282,7 @@ export function UltronPage() {
             headers: authHeaders({ 'Content-Type': 'application/json' }),
             // events: status frames (effort, tool use) for the orb, mixed into the text
             body: JSON.stringify({
-              conversation_id: 'voice',
+              conversation_id: conversation(),
               spoken, // heard, not typed: answering a pending action needs a voice match
               messages,
               events: true,
@@ -1341,6 +1375,7 @@ export function UltronPage() {
         }
       }
       if (image && reasons.length && !loadLink().google) reasons.push('A free Google key helps with photos: Settings, AI and keys.');
+      if (runId !== runIdRef.current) return; // stopped, or another chat was opened
       if (alone.length && !full)
         setLog((l) => [...l.slice(0, -1), { role: 'system', text: [...new Set(reasons)].join(' ') }, l[l.length - 1]]);
       if (!full && runId === runIdRef.current) {
@@ -1359,6 +1394,12 @@ export function UltronPage() {
           ]);
         }
       }
+      // Saved before it is spoken: a reply you stop listening to stays in the chat.
+      if (full && onPhone()) {
+        const reply = cleanForSpeech(full, s.creator);
+        keepChats(() => saveTurn(chat, text, reply));
+        if (chat === MAIN) void logTurn(text, reply); // the PC shares this one; the others stay on the phone
+      }
       speak(pending);
       await playing;
 
@@ -1367,14 +1408,14 @@ export function UltronPage() {
       orbRef.current.effort = 'easy';
       // History goes back to the cloud, so store it without the creator's name.
       historyRef.current.push({ role: 'assistant', content: cleanForSpeech(full) });
-      if (full) void logTurn(text, cleanForSpeech(full, s.creator)); // PC and phone share it
+      if (full && !onPhone()) void logTurn(text, cleanForSpeech(full, s.creator)); // PC and phone share it
       awakeRef.current = Date.now() + FOLLOW_UP_MS;
       markSpoke();
       setAwakeUntil(awakeRef.current);
       abortRef.current = null;
       resume();
     },
-    [go, orbBeat, playBrowser, playKokoro, relink, resume, say],
+    [go, keepChats, orbBeat, playBrowser, playKokoro, relink, resume, say],
   );
 
   /** Speak a server event (fired reminder, morning brief) without asking the model. */
@@ -1596,6 +1637,25 @@ export function UltronPage() {
     stopEars();
     if (onWebPhone()) wakeSound(); // a typed question may be the first tap: its answer needs sound too
     void respond(t);
+  };
+  /** Open, start or delete a saved chat, and show it with its own context. */
+  const showChat = (change: () => Chats) => {
+    const busy = phaseRef.current === 'thinking' || phaseRef.current === 'speaking';
+    interrupt();
+    dropReply(); // a yes belongs to the chat that asked
+    if (keepChats(change)) {
+      const show = (lines: ChatLine[]) => {
+        setLog(asLog(lines));
+        historyRef.current = asHistory(lines);
+      };
+      show(openChat().lines);
+      replyRef.current = '';
+      setErrorReport(null);
+      // The PC may have more of the main chat by now. Too late once you asked something.
+      const run = runIdRef.current;
+      if (openChat().id === MAIN && isSynced()) void pullChat().then((lines) => run === runIdRef.current && show(lines));
+    }
+    if (busy) resume();
   };
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1916,17 +1976,16 @@ export function UltronPage() {
           look={look}
           vision={vision}
           pilot={flying}
-          pilotCard={pilotCard}
           confirm={replyWaits() && phase !== 'thinking'}
           onPilot={tapPilot}
-          onPilotCard={(next) => {
-            setPilotCard(null);
-            if (next === 'start') setFlying(true);
-            if (next === 'coffee') openSupport();
-          }}
           draft={draft}
           sheet={sheet}
           onSheet={setSheet}
+          chats={chats}
+          onChat={(id) => showChat(() => switchChat(id))}
+          onNewChat={() => (showChat(newChat), setSheet(null))}
+          onRenameChat={(id, title) => keepChats(() => renameChat(id, title))}
+          onDeleteChat={(id) => (id === MAIN && dropQueue(), showChat(() => deleteChat(id)))}
           waking={look === 'humanoid' && !headReady && !vision}
           update={!!updates.update}
           onLook={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
@@ -2351,6 +2410,19 @@ export function UltronPage() {
       )}
 
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
+      {pilotCard && (
+        <SupportBill
+          bill={{ rows: [], total: 0 }}
+          title="Pilot is a premium feature. You get it free."
+          onClose={() => setPilotCard(null)}
+          foot={<PilotButton state={pilotCard} onStart={() => (setPilotCard(null), setFlying(true))} />}
+        >
+          <a className="jv-reset" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
+            ⭐ Star on GitHub
+          </a>
+          <PilotAbout state={pilotCard} onRun={(task) => (setPilotCard(null), ask(task))} />
+        </SupportBill>
+      )}
       {support && tour === null && (
         <SupportBill bill={support} onClose={closeSupport}>
           <a className="jv-reset" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
@@ -2845,6 +2917,7 @@ const CSS = `
 .jv-bill-free{padding-top:14px;border-top:1px solid var(--line)}
 .jv-hint a{color:color-mix(in srgb,var(--acc) 55%,#fff)}.jv-later{align-self:flex-start;padding:0;background:none;border:none;color:var(--muted);text-decoration:underline dotted;cursor:pointer;font:inherit;font-size:13px}
 @media(max-width:720px){.jv-panel.jv-bill{grid-template-columns:minmax(0,1fr);gap:12px;padding:16px 18px}.jv-receipt{width:calc(100% - 56px);padding:12px 16px 20px;font-size:11px;line-height:1.4}.jv-receipt b{font-size:16px}.jv-receipt dl{margin-top:6px;padding-top:6px}.jv-receipt .jv-owe{font-size:18px;margin:6px 0 0}.jv-receipt .jv-owe+p{display:none}.jv-bill-ask{gap:10px}.jv-bill .jv-bill-ask h2{font-size:21px}.jv-bill-ask p{font-size:13.5px}.jv-tips{gap:6px}.jv-tips button{padding:7px 2px;font-size:17px}.jv-pay{gap:12px}.jv-pay>div{gap:7px}.jv-bill-ask img{width:116px;height:116px}.jv-bill-free{gap:8px;padding-top:10px}.jv-bill .jv-bill-free .jv-reset{padding:0 11px;font-size:12px}}
+.jv-panel.jv-bill-footed{display:block}.jv-bill-footed .jv-bill-ask{margin-top:12px}.jv-bill-foot{position:sticky;bottom:-16px;margin:12px -18px -16px;padding:10px 18px 14px;background:linear-gradient(#0000,#170808 22%)}.jv-bill-foot .ph-start{width:100%;margin:0}
 .jv-pair code{user-select:all;word-break:break-all;color:var(--acc)}
 .jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);pointer-events:none;animation:jv-splash 2.6s ease forwards}
 .jv-splash .jv-brand{font-size:34px}
