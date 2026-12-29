@@ -133,9 +133,21 @@ def test_rerun_keeps_current_values_on_enter(home):
 
 
 def test_extras():
-    values, _ = run("1", "", "", *OLLAMA_OK, "y", "Asha", "Pune", "", "", "", "", "")
+    extras = ("y", "Asha", "Pune", "", "", "", "")
+    values, _ = run("1", "", "", *OLLAMA_OK, *extras, "n", "")
     assert values["ULTRON_CREATOR"] == "Asha"
     assert values["ULTRON_HOME_CITY"] == "Pune"
+    assert "ULTRON_CALL_SERVICE" not in values
+
+
+def test_extras_ai_calls():
+    extras = ("y", "", "", "", "", "", "")
+    calls = ("y", "9", "2", "vapi-key", "number-id", "+91")
+    values, _ = run("1", "", "", *OLLAMA_OK, *extras, *calls, "")
+    assert values["ULTRON_CALL_SERVICE"] == "vapi"
+    assert values["VAPI_API_KEY"] == "vapi-key"
+    assert values["VAPI_PHONE_NUMBER_ID"] == "number-id"
+    assert values["ULTRON_CALL_COUNTRY"] == "+91"
 
 
 def test_declining_to_save():
@@ -208,7 +220,7 @@ def test_saved_passwords_never_show_in_the_setup_window(home):
         }
     )
     shown_lines = []
-    ask = scripted("", "", "", *OLLAMA_OK, "y", "", "", "", "", "", "", "")
+    ask = scripted("", "", "", *OLLAMA_OK, "y", "", "", "", "", "", "", "", "")
     first_run.run(ask=ask, secret=ask, say=shown_lines.append, first_time=False)
     screen = "\n".join(ask.asked + shown_lines)
     for secret_part in ("abcd", "mnop", "AAbb", "IIjj", "123456789", "nvapi"):

@@ -486,6 +486,35 @@ def _extras(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> None:
         v[key] = _value(
             ask, secret, question, v.get(key, ""), hidden, is_password_setting(key)
         )
+    _calls(ask, secret, say, v)
+
+
+def _calls(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> None:
+    """Which service phones people for the user, if any."""
+    from ultron.server.ai_calls import SERVICES
+
+    question = "Let an AI phone people for you, through a service you pay?"
+    if not _yes(ask, question, False):
+        return
+    names = list(SERVICES)
+    for i, s in enumerate(SERVICES.values(), 1):
+        say(f"  {i:>2}) {s.label}: {s.price}. {s.site}")
+    current = v.get("ULTRON_CALL_SERVICE", "")
+    default = names.index(current) + 1 if current in names else 1
+    n = 0
+    while not 1 <= n <= len(names):
+        a = ask(f"Choose 1-{len(names)} [{default}]: ").strip()
+        n = int(a) if a.isdigit() else (default if not a else 0)
+    v["ULTRON_CALL_SERVICE"] = names[n - 1]
+    for key, question, hidden in SERVICES[names[n - 1]].needs:
+        v[key] = _value(ask, secret, question, v.get(key, ""), hidden)
+    v["ULTRON_CALL_COUNTRY"] = _value(
+        ask,
+        secret,
+        "Your country's phone code, like +91 or +1, for numbers without one",
+        v.get("ULTRON_CALL_COUNTRY", ""),
+        False,
+    )
 
 
 def _ollama_address(ask: Ask, say: Say, current: str) -> tuple[str, list | None]:

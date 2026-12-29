@@ -35,6 +35,9 @@ export type PhoneLink = {
   paid: Paid | ''; // the one paid AI you switched on, if any
   off: Provider[]; // free ones you switched off
   gemmaFirst: boolean;
+  callService: string; // AI phone calls (lib/aiCalls.ts): the service you chose
+  callKeys: string;
+  callCountry: string; // +91
 };
 
 const LINK = 'ultron.phone';
@@ -54,6 +57,9 @@ const DEFAULTS: PhoneLink = {
   paid: '',
   off: [],
   gemmaFirst: false,
+  callService: '',
+  callKeys: '',
+  callCountry: '',
 };
 
 /** An iPad asks for desktop pages and says it is a Mac; no Mac has a touch screen. */

@@ -29,6 +29,7 @@ import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, p
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
 import { routineCommand } from '../lib/routines';
+import { callCommand } from '../lib/aiCalls';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
@@ -1074,11 +1075,13 @@ export function UltronPage() {
       const newLook = onNativePhone() && !task ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
       const routine = onNativePhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
-      const command = onNativePhone() && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      const call = onNativePhone() && !isSynced() && !task && !newLook && !routine ? await callCommand(text, loadLink()) : null; // linked: the PC calls
+      const command = onNativePhone() && !task && !newLook && !routine && !call ? parseCommand(text, isSynced()) : null;
       const did =
         (task && (await runTask(task, known, abort.signal))) ||
         (newLook && LOOK_SAID[newLook]) ||
         routine ||
+        call ||
         (onNativePhone() && !isSynced() && memoryCommand(text)) ||
         (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;

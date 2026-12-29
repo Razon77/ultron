@@ -31,7 +31,7 @@ beforeEach(() => {
 it('lists every topic with its value now, About and help last', () => {
   const menu = html('menu');
   const names = [...menu.matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
-  expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Support Ultron', 'About and help']);
+  expect(names).toEqual(['AI and keys', 'Your PC', 'AI phone calls', 'Voice and language', 'Conversation', 'Look and theme', 'Support Ultron', 'About and help']);
   for (const now of ['Add a free key', 'Female, English (India)', 'Short replies, calls you sir', 'Neural orb, Ultron red', 'Version 1.0.6']) expect(menu).toContain(now);
 });
 

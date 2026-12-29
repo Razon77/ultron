@@ -344,6 +344,11 @@ GOOGLE_CALENDAR_ICS=
 ULTRON_HOME_CITY=
 OMNIROUTE_LOCAL_FALLBACK=qwen3.5:2b
 
+# Optional: an AI phones people for you, through a paid service you choose
+# (bland, vapi or vomyra). Setup asks for its key. Ultron asks before every call.
+ULTRON_CALL_SERVICE=
+ULTRON_CALL_COUNTRY=+91
+
 # Optional: talk to the orb in another language (example: Brazilian Portuguese)
 ULTRON_STT_LANGUAGE=pt
 ULTRON_REPLY_LANGUAGE=Brazilian Portuguese

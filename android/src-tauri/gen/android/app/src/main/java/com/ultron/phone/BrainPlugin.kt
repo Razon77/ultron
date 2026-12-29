@@ -75,6 +75,15 @@ class OpenArgs {
 }
 
 @InvokeArg
+class CallArgs {
+    var method: String = ""
+    var url: String = ""
+    var header: String = ""
+    var key: String = ""
+    var body: String = ""
+}
+
+@InvokeArg
 class VaultArgs {
     var data: String = ""
 }
@@ -123,6 +132,39 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                 conn.inputStream.bufferedReader().forEachLine { if (it.isNotEmpty()) text(args.onData, it) }
                 end(args.onData)
                 invoke.resolve()
+            } catch (e: Exception) {
+                invoke.reject(e.javaClass.simpleName) // never the message: it may hold the address
+            } finally {
+                c?.disconnect()
+            }
+        }
+    }
+
+    /** One request to a service in CALL_SERVICES, where an AI phones someone (lib/aiCalls.ts, after your yes). */
+    @Command
+    fun call(invoke: Invoke) {
+        val a = invoke.parseArgs(CallArgs::class.java)
+        val uri = Uri.parse(a.url)
+        if (uri.scheme != "https" || uri.authority !in CALL_SERVICES || a.method !in setOf("GET", "POST", "PUT") || a.header !in setOf("authorization", "x-api-key"))
+            return invoke.reject("Not a call service Ultron knows")
+        work.execute {
+            var c: HttpURLConnection? = null
+            try {
+                c = URL(a.url).openConnection() as HttpURLConnection
+                c.instanceFollowRedirects = false // the key goes nowhere else
+                c.connectTimeout = 10_000
+                c.readTimeout = 30_000
+                c.requestMethod = a.method
+                c.setRequestProperty(a.header, a.key)
+                if (a.body.isNotEmpty()) {
+                    val bytes = a.body.toByteArray()
+                    c.doOutput = true
+                    c.setFixedLengthStreamingMode(bytes.size) // Android never resends a streamed body: no second call
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use { it.write(bytes) }
+                }
+                if (c.responseCode !in 200..299) return@execute invoke.reject("${c.responseCode}")
+                invoke.resolve(JSObject().apply { put("text", c.inputStream.bufferedReader().readText()) })
             } catch (e: Exception) {
                 invoke.reject(e.javaClass.simpleName) // never the message: it may hold the address
             } finally {
@@ -440,6 +482,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private companion object {
+        val CALL_SERVICES = setOf("api.bland.ai", "api.vapi.ai", "api.vomyra.com")
         val CLOUDS = setOf("integrate.api.nvidia.com", "api.anthropic.com", "api.z.ai")
         val PAGES = mapOf(
             "openrouter" to "https://openrouter.ai/settings/keys",

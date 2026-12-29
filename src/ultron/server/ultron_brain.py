@@ -756,6 +756,7 @@ def _guard_prompt() -> str:
 
 def _modules() -> tuple[Any, ...]:
     from ultron.server import (
+        ai_calls,
         assistant_tools,
         browser_control,
         pc_control,
@@ -778,6 +779,8 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import bugbounty
 
         modules.append(bugbounty)
+    if ai_calls.settings():
+        modules.append(ai_calls)
     return tuple(modules)
 
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, PhoneCall, type LucideIcon } from 'lucide-react';
+import { CALL_SERVICES, callKeys, callSetup } from '../lib/aiCalls';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import { onWebPhone, type PhoneLink } from '../lib/phone';
 import { NOTES, type Notes } from '../lib/releaseNotes';
@@ -13,7 +14,7 @@ import { UpdateRow, type UpdateState } from './PhoneUpdate';
  * Settings on the phone, laid out like Android's own: a short menu with the current value under
  * each name, every topic on its own page, and "About and help" last. The PC keeps its drawer.
  */
-export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes';
+export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'calls' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes';
 const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', help: 'about', notes: 'about' };
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
@@ -23,6 +24,7 @@ const TITLES: Record<SettingsPage, string> = {
   ai: 'AI and keys',
   gemma: 'Gemma on this phone',
   other: 'Another AI',
+  calls: 'AI phone calls',
   pc: 'Your PC',
   voice: 'Voice and language',
   talk: 'Conversation',
@@ -114,6 +116,7 @@ export function PhoneSettings(p: Props) {
             <Card>
               {!web && <Row icon={KeyRound} name="AI and keys" now={clouds.join(', ') || (gemma?.state === 'ready' ? 'Gemma on this phone' : 'Add a free key')} onClick={() => go('ai')} />}
               <Row icon={Monitor} name="Your PC" now={!web && link.standalone ? 'Not used' : p.linked ? 'Linked' : (web || link.address) && link.key ? 'Not answering' : 'Not linked yet'} onClick={() => go('pc')} />
+              {!web && <Row icon={PhoneCall} name="AI phone calls" now={callSetup(link)?.service.label ?? 'An AI calls people for you. Paid'} onClick={() => go('calls')} />}
             </Card>
             <Card>
               <Row icon={AudioLines} name="Voice and language" now={`${voiceName}, ${LANGS[s.lang]}`} onClick={() => go('voice')} />
@@ -138,6 +141,8 @@ export function PhoneSettings(p: Props) {
         )}
         {page === 'gemma' && <div className="pu ps-pu"><GemmaStep link={link} gemma={gemma} onSave={p.onSave} /></div>}
         {page === 'other' && <OtherAi link={link} onChange={p.onLink} onSave={p.onSave} />}
+
+        {page === 'calls' && <AiCalls link={link} onChange={p.onLink} onSave={p.onSave} />}
 
         {page === 'pc' && (
           <>
@@ -347,6 +352,44 @@ function Links({ from }: { from: [page: Parameters<typeof openKeyPage>[0], name:
         {from.map(([page, name, now]) => <Row key={page} out name={name} now={now} onClick={() => (setNote(''), void openKeyPage(page).catch((e) => setNote(errorText(e))))} />)}
       </Card>
       {note && <p className="jv-hint" role="alert">{note}</p>}
+    </>
+  );
+}
+
+function AiCalls({ link, onChange, onSave }: { link: PhoneLink; onChange: (l: PhoneLink) => void; onSave: (l: PhoneLink) => void }) {
+  const [saved, setSaved] = useState(false);
+  const change = (l: Partial<PhoneLink>) => (setSaved(false), onChange({ ...link, ...l }));
+  const id = link.callService;
+  const service = CALL_SERVICES[id];
+  const keys = callKeys(link);
+  return (
+    <>
+      <p className="jv-hint">Say “call +1 415 555 0100 and ask if a table is free”. An AI makes the call, through a service you pay yourself. Ultron asks you before every call.</p>
+      <label>
+        Call service
+        <select value={id} onChange={(e) => change({ callService: e.target.value })}>
+          <option value="">Off</option>
+          {Object.entries(CALL_SERVICES).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+        </select>
+      </label>
+      {service && (
+        <>
+          <p className="jv-hint">Costs {service.price}. Get your key at {service.site}. It stays on this phone and goes only to {service.label}.</p>
+          {service.needs.map(([k, name]) => (
+            <label key={k}>
+              {name}
+              <input type={k === 'key' ? 'password' : undefined} value={keys[id]?.[k] ?? ''} autoComplete="off" autoCapitalize="none" spellCheck={false}
+                onChange={(e) => change({ callKeys: JSON.stringify({ ...keys, [id]: { ...keys[id], [k]: e.target.value.trim() } }) })} />
+            </label>
+          ))}
+          <label>
+            Your country’s phone code
+            <input value={link.callCountry} placeholder="+91" inputMode="tel" onChange={(e) => change({ callCountry: e.target.value })} />
+          </label>
+        </>
+      )}
+      <button className="jv-reset jv-go" onClick={() => (onSave(link), setSaved(true))}>Save</button>
+      <p className="jv-hint" role="status">{!saved ? '' : callSetup(link) || !id ? 'Saved.' : 'Saved, but something is still missing above.'}</p>
     </>
   );
 }

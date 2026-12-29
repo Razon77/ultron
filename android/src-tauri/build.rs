@@ -28,6 +28,7 @@ fn main() {
                     "saveqr",
                     "vaultget",
                     "vaultset",
+                    "call",
                 ]),
             )
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt", "learn", "replay", "lessons", "unlearn"]))
