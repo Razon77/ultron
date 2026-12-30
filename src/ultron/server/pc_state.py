@@ -18,7 +18,7 @@ _TOPICS: dict[str, list[str]] = {
         "@{n='FreeRamGB';e={[math]::Round($_.FreePhysicalMemory/1MB,1)}},"
         "@{n='TotalRamGB';e={[math]::Round($_.TotalVisibleMemorySize/1MB,1)}}",
         "Get-CimInstance Win32_Processor | Select-Object Name,LoadPercentage",
-        "Get-CimInstance Win32_ComputerSystem | Select-Object Name,Manufacturer,Model",
+        "Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model",
     ],
     "programs": [
         "Get-Process | Group-Object Name | Select-Object Name,Count,"
@@ -103,9 +103,26 @@ NAMES = {"pc_state"}
 NOTE = "If the exact thing asked is not written here, say so; don't estimate."
 
 
-def _read(topic: str) -> str:
-    query = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
-    query += ";".join(f"({q} | Out-String -Width 170)" for q in _TOPICS[topic])
+# One record a line, "Name=value; ...", so a line still says what it is when "find"
+# picks it. A query that fails must not look like one that found nothing.
+_RUN = """$ProgressPreference='SilentlyContinue'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+function Show-Rows([scriptblock]$query) {
+  $Error.Clear(); $rows = @()
+  try { $rows = @(& $query 2>$null) } catch { }
+  foreach ($row in $rows) {
+    ($row.PSObject.Properties | Where-Object { "$($_.Value)" } |
+      ForEach-Object { "$($_.Name)=$($_.Value)" }) -join '; '
+  }
+  $bad = @($Error | Where-Object FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*')
+  if ($bad) { if ($rows) { '(part of this could not be read)' } else { '(could not be read)' } }
+}
+"""
+
+
+def _read(topic: str) -> list[str]:
+    query = _RUN + "\n".join(f"Show-Rows {{ {q} }}" for q in _TOPICS[topic])
+    failed = ["(could not be read; say so, don't guess)"]
     try:
         done = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", query],
@@ -116,10 +133,23 @@ def _read(topic: str) -> str:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.TimeoutExpired):
-        return "could not be read; say so, don't guess"
+        return failed
     out = re.sub(r"\S+@\S+\.\w+", "(e-mail address)", done.stdout)
     lines = [" ".join(line.split()) for line in out.splitlines()]
-    return "\n".join(line for line in lines if line) or "nothing found; don't guess"
+    if found := [line for line in lines if line]:
+        return found
+    return failed if done.returncode else ["(Windows lists nothing here)"]
+
+
+def _fit(lines: list[str], room: int) -> str:
+    """As many whole lines as fit; the model is told when there are more."""
+    used = 0
+    for n, line in enumerate(lines):
+        used += len(line) + 1
+        if used > room:
+            left = len(lines) - n
+            return "\n".join([*lines[:n], f"(cut: {left} more lines; use find)"])
+    return "\n".join(lines)
 
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
@@ -133,9 +163,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     with ThreadPoolExecutor(4) as pool:
         got = dict(zip(topics, pool.map(_read, topics), strict=True))
     if word := str(args.get("find") or "").strip().casefold():
-        for topic, text in got.items():
-            hits = [line for line in text.splitlines() if word in line.casefold()]
-            got[topic] = "\n".join(hits) or f"no line with '{word}'"
-    data = {t: x[: 3600 // len(got)] for t, x in got.items()}
+        for topic, lines in got.items():
+            hits = [x for x in lines if word in x.casefold() or x.startswith("(")]
+            got[topic] = hits or [f"(no line with '{word}')"]
+    data = {t: _fit(lines, 3600 // len(got)) for t, lines in got.items()}
     data["note"] = NOTE
     return {"untrusted": "Windows", "data": data}
