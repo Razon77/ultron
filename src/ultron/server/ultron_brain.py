@@ -2962,6 +2962,18 @@ def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str,
     return {"adhd": req.adhd}
 
 
+@ultron_router.get("/v1/ultron/panel/{name}")
+def ultron_panel(name: str, request: Request) -> dict[str, Any]:
+    """Data for one opt-in HUD sidebar panel (Settings -> Sidebars). Read-only."""
+    _check(request)
+    from ultron.server import hud_panels
+
+    data = hud_panels.panel(name)
+    if data is None:
+        raise HTTPException(status_code=404, detail="No such panel")
+    return data
+
+
 @ultron_router.get("/v1/ultron/actions")
 def ultron_actions(request: Request, limit: int = 100) -> dict[str, Any]:
     _check(request)
