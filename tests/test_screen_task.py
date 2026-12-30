@@ -393,14 +393,15 @@ def esc(monkeypatch):
     return watcher
 
 
-def _busy(out):
-    def work():
-        end = time.monotonic() + 5
-        while not d.HALT() and time.monotonic() < end:
-            time.sleep(0.01)
-        return "finished"
+def _until_halt():
+    end = time.monotonic() + 5
+    while not d.HALT() and time.monotonic() < end:
+        time.sleep(0.01)
+    return "finished"
 
-    job = threading.Thread(target=lambda: out.append(screen_jobs.run(work)))
+
+def _busy(out):
+    job = threading.Thread(target=lambda: out.append(screen_jobs.run(_until_halt)))
     job.start()
     while not screen_jobs.running():
         time.sleep(0.01)
@@ -416,6 +417,28 @@ def test_stop_ends_the_job_and_the_next_one_runs(esc):
     assert said == ["Stopping."] and out == ["Stopped."]
     assert not screen_jobs.running() and not d.HALT()
     assert screen_jobs.run(lambda: "third") == "third"
+
+
+def test_hanging_up_on_the_reply_ends_the_job(esc):
+    import asyncio
+
+    out, sent = [], []
+
+    def reply():
+        out.append(screen_jobs.run(_until_halt))
+        yield out[0]
+
+    async def receive():
+        while not screen_jobs.running():
+            await asyncio.sleep(0.01)
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "asgi": {"spec_version": "2.3"}}
+    asyncio.run(brain._ReplyStream(reply())(scope, receive, send))
+    assert out == ["Stopped."]
 
 
 def test_esc_twice_ends_it_but_its_own_esc_does_not(esc, monkeypatch):

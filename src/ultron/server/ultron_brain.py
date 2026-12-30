@@ -2727,6 +2727,16 @@ def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     return {"text": text, "draft_pending": pending}
 
 
+class _ReplyStream(StreamingResponse):
+    """A HUD that hears "stop" only hangs up: that has to end a screen job too."""
+
+    async def listen_for_disconnect(self, receive: Any) -> None:
+        from ultron.server import screen_jobs
+
+        await super().listen_for_disconnect(receive)
+        screen_jobs.stop()
+
+
 @ultron_router.post("/v1/ultron/reply/stream")
 def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingResponse:
     """Plain-text stream of the answer, so speech can start on the first sentence.
@@ -2784,7 +2794,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
         finally:
             assistant_tools.remember_said(said)
 
-    return StreamingResponse(
+    return _ReplyStream(
         body(),
         media_type="text/plain; charset=utf-8",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},

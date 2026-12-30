@@ -1,7 +1,8 @@
 """One job at a time has the mouse, and "stop" really ends it.
 
 A job that works on the screen by itself takes seconds to minutes. It shares Pilot's
-lock (two would fight over the mouse) and Pilot's Esc twice; saying "stop" works too.
+lock (two would fight over the mouse) and Pilot's Esc twice. A "stop" in the chat ends
+it too, and so does hanging up on the reply, which is what "stop" does in the HUD.
 """
 
 from __future__ import annotations
