@@ -30,7 +30,7 @@ export async function takeShared(): Promise<Shared | null> {
 export const ASKS: Record<Shared['kind'], [string, string][]> = {
   link: [['Sum it up', 'Sum this up in three short points.'], ['Explain it', 'Explain this in simple words.'], ['Is it worth reading?', 'Is this worth reading in full? Say who it is for.']],
   text: [['Sum it up', 'Tell me what it says, in three short points.'], ['Explain it', 'Tell me what it says and means, in simple words.'], ['Translate', 'Translate this into my language.'], ['Write a reply', 'Write a short, friendly answer that I can send back.']],
-  photo: [['What is this?', 'What is this?'], ['Read the text', 'Read out all the words and numbers in this picture, one after another.'], ['Translate', 'Say what the words in this picture mean in my language.']],
+  photo: [['What is this?', 'What is this?'], ['Read the text', 'Read out all the words and numbers in this picture, line by line.'], ['Translate', 'Translate all the words in this picture into my language, line by line.']],
   pdf: [['Sum it up', 'Sum up this page in three short points.'], ['What must I do?', 'Does this page ask me to do or pay anything, and by when?'], ['Explain it', 'Explain this page in simple words.']],
 };
 
