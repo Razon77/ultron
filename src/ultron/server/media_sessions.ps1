@@ -1,6 +1,6 @@
 # Lists the players Windows knows of, one line each: app|state|answer.
 # -Pause: pause what plays. -Resume "id;id": go on with these. -Restart "id": back to 0.
-# -Where: the answer is "second it is at;length in seconds" instead.
+# -Where: the answer is "second it is at;length in seconds" instead, -1;0 if not known.
 param([switch]$Pause, [string]$Resume = '', [string]$Restart = '', [switch]$Where)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -29,8 +29,11 @@ foreach ($s in (Wait-Op ($Manager::RequestAsync()) $Manager).GetSessions()) {
     if ($Where) {
         $line = $s.GetTimelineProperties()
         $at = $line.Position.TotalSeconds
-        if ($state -eq 'Playing') { $at += ([DateTimeOffset]::Now - $line.LastUpdatedTime).TotalSeconds }
-        $answer = '{0};{1}' -f [int]$at, [int]$line.EndTime.TotalSeconds
+        $end = $line.EndTime.TotalSeconds
+        # The place is from the last update. A player that gives no times has none from this year.
+        $since = ([DateTimeOffset]::Now - $line.LastUpdatedTime).TotalSeconds
+        if ($state -eq 'Playing' -and $since -gt 0 -and $since -lt 864000) { $at += $since }
+        $answer = if ($end -gt 0) { '{0};{1}' -f [long]$at, [long]$end } else { '-1;0' }
     }
     '{0}|{1}|{2}' -f $id, $state, $answer
 }

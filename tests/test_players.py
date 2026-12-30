@@ -27,8 +27,8 @@ def pc(monkeypatch):
                 it[0], answer = ("Paused" if obeys else was), str(obeys)
             if args[:1] == ("-Resume",) and app in args[1].split(";"):
                 it[0], answer = "Playing", "True"
-            if args == ("-Restart", app) and obeys:
-                it[1] = 0
+            if args == ("-Restart", app):
+                it[1], answer = (0 if obeys else it[1]), str(obeys)
             if args == ("-Where",):
                 answer = f"{it[1]};6000"
             rows.append((app, was, answer))
@@ -59,6 +59,18 @@ def test_a_player_that_goes_on_is_not_called_paused(pc):
     assert _do("pause_all") == "Paused: SpotifyMusic. Still playing: Chrome."
 
 
+def test_what_did_not_come_back_is_said_and_kept(pc):
+    pc.apps = {WEB: ["Playing", 9], MUSIC: ["Playing", 9]}
+    pc.stubborn = {WEB}
+    _do("pause_all")
+    pc.stubborn = set()
+    _do("pause_all")
+    del pc.apps[MUSIC]  # closed in the meantime
+    said = _do("resume_all")
+    assert said == "Playing again: Chrome. Still paused: SpotifyMusic."
+    assert players._paused == [MUSIC]
+
+
 def test_silence_and_no_answer_are_two_things(pc, monkeypatch):
     assert _do("pause_all") == "Nothing is playing."
 
@@ -74,7 +86,10 @@ def test_restart_looks_whether_it_went_back(pc):
     pc.apps = {WEB: ["Playing", 5000], MUSIC: ["Paused", 100]}
     assert _do("restart") == "Started from the beginning: Chrome."
     pc.apps[WEB][1], pc.stubborn = 5000, {WEB}
-    assert "doesn't allow that" in _do("restart")
+    assert "didn't go back" in _do("restart")
+    pc.apps[WEB][1] = 10  # near the beginning, and still refused
+    assert "didn't go back" in _do("restart")
+    pc.apps[WEB][1], pc.stubborn = 5000, set()
     pc.apps[MUSIC][0] = "Playing"
     assert _do("restart") == "Which one? Playing now: Chrome, SpotifyMusic."
 
@@ -99,6 +114,7 @@ def test_the_scripts_lines_are_read(monkeypatch):
         ("pause everything", "pause_all"),
         ("stop all the videos", "pause_all"),
         ("pause everything that's playing", "pause_all"),
+        ("resume everything", "resume_all"),
         ("pause", "play_pause"),
         ("pause the video", "play_pause"),
     ],

@@ -1916,6 +1916,10 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
         lambda m: ("media_control", {"action": "pause_all"}),
     ),
     (
+        re.compile(r"(resume|unpause) (everything|all( of)?( it| them)?)", re.I),
+        lambda m: ("media_control", {"action": "resume_all"}),
+    ),
+    (
         # The media key also pauses a web video with sound (YouTube, a Facebook reel).
         re.compile(
             r"(pause|play|resume|unpause)( it| this| that| the)?"

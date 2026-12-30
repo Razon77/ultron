@@ -63,8 +63,7 @@ def pause_all() -> str:
         _LOG.warning("Players could not be read: %s", exc)
         return _NO_ANSWER
     stopped = [app for app in was if app not in still]
-    if stopped:
-        _paused[:] = stopped
+    _paused[:] = dict.fromkeys([*_paused, *stopped])
     said = [f"Paused: {_names(stopped)}."] if stopped else []
     if still:
         said.append(f"Still playing: {_names(still)}.")
@@ -83,12 +82,14 @@ def resume() -> str:
     went = [app for app, _, ok in rows if ok == "True"]
     if not went:
         return "I couldn't resume it."
-    _paused.clear()
-    return f"Playing again: {_names(went)}."
+    left = [app for app in _paused if app not in went]
+    _paused[:] = left
+    said = f"Playing again: {_names(went)}."
+    return f"{said} Still paused: {_names(left)}." if left else said
 
 
 def _positions() -> list[tuple[str, str, int]]:
-    """(app id, Playing/Paused/..., the second it is at) for every player."""
+    """(app id, Playing/Paused/..., the second it is at) for every player; -1: unknown."""
     return [
         (app, state, int(at.partition(";")[0])) for app, state, at in _ask("-Where")
     ]
@@ -104,12 +105,20 @@ def restart() -> str:
             return _NOTHING
         if len(on) > 1:
             return f"Which one? Playing now: {_names(on)}."
-        _ask("-Restart", on[0])
-        for _ in range(5):  # a film needs a moment to load its beginning
+        before = next(at for app, _, at in found if app == on[0])
+        took = any(
+            app == on[0] and ok == "True" for app, _, ok in _ask("-Restart", on[0])
+        )
+        for _ in range(5 if took else 0):  # a film needs a moment to load its beginning
             time.sleep(1)
-            if any(app == on[0] and at < 30 for app, _, at in _positions()):
+            now = next((at for app, _, at in _positions() if app == on[0]), -1)
+            if 0 <= now < min(30, before + 1):
                 return f"Started from the beginning: {_names(on)}."
+        if took and before < 0:
+            return (
+                f"I asked {_names(on)} to start over, but it doesn't say where it is."
+            )
     except _FAILED as exc:
         _LOG.warning("Player could not be restarted: %s", exc)
         return "I couldn't take it back to the beginning."
-    return f"{_names(on)} doesn't allow that; it is where it was."
+    return f"{_names(on)} didn't go back to the beginning."
