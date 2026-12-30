@@ -1153,7 +1153,9 @@ def tint_frame(f, hex_colour: str):
 
     mid = tuple(int(hex_colour[i : i + 2], 16) for i in (1, 3, 5))
     grey = ImageOps.grayscale(f.convert("RGB")).point(lambda v: min(255, v * 2))
-    rgb = ImageOps.colorize(grey, black=(0, 0, 0), white=(255, 255, 255), mid=mid, midpoint=150)
+    rgb = ImageOps.colorize(
+        grey, black=(0, 0, 0), white=(255, 255, 255), mid=mid, midpoint=150
+    )
     return Image.merge("RGBA", (*rgb.split(), f.getchannel("A")))
 
 
@@ -1200,7 +1202,8 @@ class Widget:
         self.dpi = dpi
         self.style = desktop_orb.load_style()  # Settings -> Desktop orb
         self.style_seen = self._style_mtime()
-        self.SIZE = round(desktop_orb.orb_size(self.style) * dpi / 96)  # same look at any display scale
+        # same look at any display scale
+        self.SIZE = round(desktop_orb.orb_size(self.style) * dpi / 96)
         self.win = tk.Toplevel(self.root)
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True, "-alpha", 0.4)
@@ -1230,16 +1233,7 @@ class Widget:
         self._apply_label()
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
-        # keep it on screen, counting every monitor (the virtual desktop)
-        if IS_WIN:
-            m = ctypes.windll.user32.GetSystemMetrics
-            vx, vy, vw, vh = m(76), m(77), m(78), m(79)
-        else:  # the X screen already spans every monitor
-            vx, vy, vw, vh = 0, 0, sw, sh
-        x, y = (
-            min(max(vx, x), vx + vw - self.SIZE),
-            min(max(vy, y), vy + vh - self.SIZE),
-        )
+        x, y = self._on_screen(x, y)
         self.win.geometry(f"{self.SIZE}x{self.SIZE + self.LABEL_H}+{x}+{y}")
         self.frames: dict[str, list] = {}
         self.tick, self.press, self.shown = 0, None, None
@@ -1260,6 +1254,17 @@ class Widget:
         ):
             self.canvas.bind(ev, fn)
         self._frame()
+
+    def _on_screen(self, x: int, y: int) -> tuple[int, int]:
+        """(x, y) moved so the orb at its current size stays on screen, counting every
+        monitor (the virtual desktop)."""
+        if IS_WIN:
+            m = ctypes.windll.user32.GetSystemMetrics
+            vx, vy, vw, vh = m(76), m(77), m(78), m(79)
+        else:  # the X screen already spans every monitor
+            vx, vy = 0, 0
+            vw, vh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        return desktop_orb.keep_on_screen(x, y, self.SIZE, (vx, vy, vw, vh))
 
     # -- Settings -> Desktop orb ------------------------------------------------------
 
@@ -1293,7 +1298,9 @@ class Widget:
 
     def _apply_label(self) -> None:
         text = desktop_orb.label_text(self.style)
-        self.canvas.itemconfigure(self.label, text=text, fill=desktop_orb.label_colour(self.style))
+        self.canvas.itemconfigure(
+            self.label, text=text, fill=desktop_orb.label_colour(self.style)
+        )
         self.canvas.itemconfigure(self.shadow, text=text)
 
     @staticmethod
@@ -1320,7 +1327,9 @@ class Widget:
             self.canvas.coords(self.label, size // 2, ty)
             self.canvas.itemconfigure(self.shadow, font=font)
             self.canvas.itemconfigure(self.label, font=font)
-            self.win.geometry(f"{size}x{size + self.LABEL_H}+{self.win.winfo_x()}+{self.win.winfo_y()}")
+            # a bigger orb would stick out past the edge from the default corner: keep it on screen
+            x, y = self._on_screen(self.win.winfo_x(), self.win.winfo_y())
+            self.win.geometry(f"{size}x{size + self.LABEL_H}+{x}+{y}")
         if resized or desktop_orb.tint_of(self.style) != desktop_orb.tint_of(old):
             self.frames, self.pil = {}, {}
             self._render()

@@ -103,3 +103,12 @@ def orb_size(style: dict[str, Any]) -> int:
 def tint_of(style: dict[str, Any]) -> str | None:
     """The colour to recolour the orb to, or None for the original red."""
     return style["accent"] if style["tint"] == "accent" else None
+
+
+def keep_on_screen(
+    x: int, y: int, size: int, desktop: tuple[int, int, int, int]
+) -> tuple[int, int]:
+    """(x, y) moved so an orb `size` px wide stays inside the desktop (left, top,
+    width, height), as when the desktop app starts. Also used after a resize."""
+    vx, vy, vw, vh = desktop
+    return min(max(vx, x), vx + vw - size), min(max(vy, y), vy + vh - size)

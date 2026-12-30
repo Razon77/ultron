@@ -116,9 +116,27 @@ def test_labels():
 
 def test_tint_keeps_shape_and_changes_hue():
     d = pytest.importorskip("ultron.ultron_desktop")
+    pytest.importorskip("PIL")
     from PIL import Image
 
     red = Image.new("RGBA", (4, 4), (220, 30, 30, 200))
     blue = d.tint_frame(red, "#3f8cff")
     r, g, bl, a = blue.getpixel((1, 1))
     assert a == 200 and bl > r
+
+
+def test_a_bigger_orb_stays_on_screen():
+    # The default corner on a 1920x1080 screen: 96 px orb at sw - 96 - 24 = 1800.
+    desk = (0, 0, 1920, 1080)
+    x, y = 1920 - 96 - 24, 1080 - 96 - 90
+    assert o.keep_on_screen(x, y, 96, desk) == (
+        x,
+        y,
+    )  # today's size is left where it is
+    assert o.keep_on_screen(x, y, 128, desk) == (
+        1920 - 128,
+        y,
+    )  # Large no longer ends 8 px past the edge
+    assert o.keep_on_screen(-50, 2000, 128, desk) == (0, 1080 - 128)
+    # a second monitor to the left of the main one
+    assert o.keep_on_screen(-1900, 10, 128, (-1920, 0, 3840, 1080)) == (-1900, 10)
