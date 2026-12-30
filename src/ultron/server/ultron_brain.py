@@ -806,7 +806,9 @@ def clean_style(text: Any) -> str:
 
 def _reply_style() -> str:
     style = _reply_style_data().get("style")
-    return style if style in REPLY_STYLES or style == CUSTOM_STYLE else DEFAULT_REPLY_STYLE
+    return (
+        style if style in REPLY_STYLES or style == CUSTOM_STYLE else DEFAULT_REPLY_STYLE
+    )
 
 
 def _style_prompt() -> str:
