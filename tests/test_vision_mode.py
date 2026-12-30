@@ -153,7 +153,7 @@ def test_a_failed_vision_model_is_skipped_for_a_while(monkeypatch):
 
 
 def test_a_model_that_keeps_failing_is_asked_less_and_less(monkeypatch):
-    """Down for hours, a provider cost up to 15 s again on every look 2 minutes apart."""
+    """Down for hours, a provider cost up to 15 s on every look, 2 minutes apart."""
     import httpx
 
     from ultron.server import cloud_router
