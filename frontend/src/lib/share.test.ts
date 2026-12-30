@@ -72,7 +72,7 @@ it('puts what was shared right next to the question', async () => {
 it('says which language to translate into, and only then', async () => {
   const s = await got({ text: 'Hola' });
   for (const [lang, name] of [['en-IN', 'English'], ['hi-IN', 'Hindi'], ['es-ES', 'Spanish']])
-    for (const kind of ['text', 'photo'] as const) expect(shareAsk(s, '', 100, ASKS[kind].find(([l]) => l === 'Translate')![1], lang)).toMatch(new RegExp(`(in|into) ${name}\\.$`));
+    for (const kind of ['text', 'photo'] as const) expect(shareAsk(s, '', 100, ASKS[kind].find(([l]) => l === 'Translate')![1], lang)).toMatch(new RegExp(`into ${name}\\b`));
   expect(shareAsk(s, '', 100, 'translate it please', 'hi-IN')).toContain('My language is Hindi.');
   expect(shareAsk(s, '', 100, 'Write a short, friendly answer that I can send back.', 'hi-IN')).not.toContain('language');
 });
