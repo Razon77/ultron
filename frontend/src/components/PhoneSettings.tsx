@@ -3,6 +3,7 @@ import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, K
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import { onWebPhone, type PhoneLink } from '../lib/phone';
 import { NOTES, type Notes } from '../lib/releaseNotes';
+import { REPLY_STYLES, replyStyleOf } from '../lib/replyStyles';
 import type { License } from '../lib/license';
 import type { Settings } from '../pages/UltronPage';
 import { OtherAi, PhoneLinkSettings, WebLinkSettings } from './PhoneLink';
@@ -15,6 +16,11 @@ import { UpdateRow, type UpdateState } from './PhoneUpdate';
  */
 export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes';
 const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', help: 'about', notes: 'about' };
+/** The phone picks Short or Detailed; any other saved style is named as it is. */
+const replyLabel = (s: Settings) => {
+  const id = replyStyleOf(s).id;
+  return id === 'short' ? 'Short' : id === 'custom' ? 'Your own' : REPLY_STYLES[id].label;
+};
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
 
@@ -117,7 +123,7 @@ export function PhoneSettings(p: Props) {
             </Card>
             <Card>
               <Row icon={AudioLines} name="Voice and language" now={`${voiceName}, ${LANGS[s.lang]}`} onClick={() => go('voice')} />
-              <Row icon={MessageSquareText} name="Conversation" now={`${s.replyStyle === 'short' ? 'Short' : 'Detailed'} replies${s.callMe ? `, calls you ${s.callMe}` : ''}`} onClick={() => go('talk')} />
+              <Row icon={MessageSquareText} name="Conversation" now={`${replyLabel(s)} replies${s.callMe ? `, calls you ${s.callMe}` : ''}`} onClick={() => go('talk')} />
               <Row icon={Palette} name="Look and theme" now={`${LOOKS.find(([l]) => l === lookOf(s))?.[1]}, ${p.accents[s.accent].label}`} onClick={() => go('look')} />
             </Card>
             <Card>
