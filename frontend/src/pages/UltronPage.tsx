@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
+import { ChevronDown, Crosshair, Eye, History, ImagePlus, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, localModel, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats, renameChat, saveTurn, setLines, switchChat, type ChatLine, type Chats } from '../lib/chats';
@@ -35,6 +35,7 @@ import { fly, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
+import { imageFrom, shrinkImage } from '../lib/attach';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, PARAM_INDEX, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
@@ -466,6 +467,15 @@ export function UltronPage() {
     };
   }, [relink]);
   const [draft, setDraft] = useState('');
+  // A picture or screenshot to ask about: pasted, dropped or picked. Sent once, with the next question.
+  const [attached, setAttached] = useState('');
+  const attachedRef = useRef('');
+  attachedRef.current = attached;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const attach = (file: File | null | undefined) => {
+    if (!file) return;
+    shrinkImage(file).then(setAttached, () => setLog((l) => [...l, { role: 'system', text: 'I couldn’t open that picture.' }]));
+  };
   // Tool menu in the chat bar: opened by its button, or by typing "/" followed by a filter.
   const [tools, setTools] = useState<{ name: string; description: string; group: string; on: boolean }[]>([]);
   const [toolMenu, setToolMenu] = useState(false);
@@ -723,19 +733,24 @@ export function UltronPage() {
     const push = (force = false) => {
       const p = phaseRef.current;
       const state = p !== 'idle' ? p : desktop;
-      if (state !== sent || force) {
-        sent = state;
-        humanoidRef.current?.contentWindow?.postMessage({ state }, '*'); // sandboxed: no origin to name; it only carries a state
+      const accent = ACCENTS[settingsRef.current.accent].c;
+      if (state + accent !== sent || force) {
+        sent = state + accent;
+        humanoidRef.current?.contentWindow?.postMessage({ state, accent }, '*'); // sandboxed: no origin to name; it only carries a state and a colour
       }
     };
     const fast = setInterval(push, 150);
+    // While this window plays the voice, its loudness moves the humanoid's mouth.
+    const talk = setInterval(() => {
+      if (phaseRef.current === 'speaking') humanoidRef.current?.contentWindow?.postMessage({ level: levelRef.current }, '*');
+    }, 40);
     const slow = setInterval(() => {
       fetch(hub() + '/v1/ultron/presence', { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { desktop = DESKTOP[d?.state] ?? 'idle'; push(true); })
         .catch(() => undefined);
     }, 700);
-    return () => { clearInterval(fast); clearInterval(slow); };
+    return () => { clearInterval(fast); clearInterval(talk); clearInterval(slow); };
   }, [look, humanoidOrigin]);
   // Which side panels are folded away, remembered between visits.
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
@@ -1200,7 +1215,9 @@ export function UltronPage() {
         });
       };
 
-      let image = (visionRef.current && visionFrame.grab()) || null; // what the camera sees now
+      const picture = attachedRef.current;
+      if (picture) setAttached('');
+      let image = picture || (visionRef.current && visionFrame.grab()) || null; // what the camera sees now
       // A phone's camera takes a moment to start: wait for it rather than answer without looking.
       for (let i = 0; i < 50 && !image && onPhone() && visionRef.current; i++) {
         await new Promise((r) => setTimeout(r, 200));
@@ -1293,6 +1310,7 @@ export function UltronPage() {
               messages,
               events: true,
               image: image || undefined,
+              attached: !!picture,
             }),
             signal: abort.signal,
           });
@@ -1666,7 +1684,7 @@ export function UltronPage() {
   };
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
-    const t = draft.trim();
+    const t = draft.trim() || (attached ? 'What is in this picture?' : '');
     if (!t || t.startsWith('/')) return; // "/" only filters the tool menu
     setDraft('');
     setToolMenu(false);
@@ -2372,7 +2390,10 @@ export function UltronPage() {
         )}
       </main>
 
-      <form className="jv-bar" onSubmit={sendTyped}>
+      <form className="jv-bar" onSubmit={sendTyped}
+        onPaste={(e) => { const f = imageFrom(e.clipboardData); if (f) { e.preventDefault(); attach(f); } }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); attach(imageFrom(e.dataTransfer)); }}>
         <Tip text={listening ? 'Stop listening' : 'Start listening (Space)'}>
           <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
             {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
@@ -2404,9 +2425,25 @@ export function UltronPage() {
             ))}
           </div>
         )}
+        {!onPhone() && (
+          <>
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ''; }} />
+            <Tip text="Add a picture or screenshot. You can also paste one with Ctrl+V.">
+              <button type="button" className="jv-icon" onClick={() => fileRef.current?.click()} aria-label="Add a picture">
+                <ImagePlus size={18} />
+              </button>
+            </Tip>
+          </>
+        )}
+        {attached && (
+          <div className="jv-attached">
+            <img src={attached} alt="Picture to send" />
+            <button type="button" onClick={() => setAttached('')} aria-label="Remove the picture"><X size={12} /></button>
+          </div>
+        )}
         <label className="sr-only" htmlFor="jv-input">Message Ultron</label>
-        <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
-        <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
+        <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={attached ? 'Ask about the picture…' : 'Type a command…'} autoComplete="off" />
+        <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim() && !attached}>
           <Send size={18} />
         </button>
       </form>
@@ -3162,6 +3199,9 @@ const CSS = `
 .jv-tools input[type=checkbox]{flex:none;width:16px;height:16px}
 .jv-bar input{flex:1;min-width:0;height:44px;padding:0 12px;border:0;background:transparent;color:var(--text);font:16px/1 inherit}
 .jv-bar input::placeholder{color:var(--muted)}
+.jv-attached{position:relative;flex:none;width:44px;height:44px}
+.jv-attached img{width:100%;height:100%;object-fit:cover;border:1px solid var(--acc);border-radius:8px;display:block}
+.jv-attached button{position:absolute;top:-7px;right:-7px;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;background:var(--acc);color:#000;cursor:pointer}
 .jv-bar input:focus-visible{outline:none}
 .jv-bar:focus-within{border-color:var(--acc)}
 .jv-mic{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer;transition:all .2s}

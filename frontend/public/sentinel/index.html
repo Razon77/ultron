@@ -61,13 +61,15 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 renderer.setClearColor(0x000000, 1);
 renderer.setPixelRatio(1);   // full window: 1x is plenty under bloom
 const scene = new THREE.Scene();
-scene.background = (() => {
+const backdrop = (stops) => {
   const c = document.createElement('canvas'); c.width = 512; c.height = 512;
   const g = c.getContext('2d'), r = g.createRadialGradient(256, 200, 20, 256, 256, 400);
-  r.addColorStop(0, '#4a0a16'); r.addColorStop(0.5, '#2a050e'); r.addColorStop(1, '#0d0104');
+  stops.forEach((s, i) => r.addColorStop(i / 2, s));
   g.fillStyle = r; g.fillRect(0, 0, 512, 512);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-})();
+};
+const BACKDROP = ['#4a0a16', '#2a050e', '#0d0104'];
+scene.background = backdrop(BACKDROP);
 const camera = new THREE.PerspectiveCamera(32, 9 / 16, 0.1, 100);
 const CAM = { base: new THREE.Vector3(0, -0.55, 8.2), target: new THREE.Vector3(0, -0.6, 0) };
 camera.position.copy(CAM.base); camera.lookAt(CAM.target);
@@ -83,6 +85,26 @@ const C = {
   white: new THREE.Color('#FFF6CC'), amber: new THREE.Color('#FFA500'), orange: new THREE.Color('#FF3B00'), gold: new THREE.Color('#FFB52E'),
 };
 
+// The theme colour from the Ultron window. Every material shares the colours in C, so changing them
+// in place recolours the whole figure. Ultron red is the original artwork, untouched.
+const RED = '#ff2a1f', ORIGINAL = Object.fromEntries(Object.entries(C).map(([k, c]) => [k, c.clone()]));
+let accent = RED;
+function tint(from, hue, glow = 1.3) {
+  const h = from.getHSL({}, THREE.SRGBColorSpace);
+  const off = ((h.h - 0.98 + 1.5) % 1) - 0.5;                      // how far from the figure's red: gold stays a neighbour
+  const out = new THREE.Color().setHSL((hue + off * 0.5 + 1) % 1, h.s, h.l, THREE.SRGBColorSpace);
+  const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  return out.multiplyScalar(Math.min(1, glow * lum(from) / Math.max(1e-6, lum(out))));   // cyan is far brighter than red: don't let the bloom burn out
+}
+function setAccent(hex) {
+  if (hex === accent || !/^#[0-9a-f]{6}$/i.test(hex)) return;
+  accent = hex;
+  const hue = new THREE.Color(hex).getHSL({}, THREE.SRGBColorSpace).h, own = hex.toLowerCase() === RED;
+  for (const k in C) C[k].copy(own ? ORIGINAL[k] : tint(ORIGINAL[k], hue));
+  scene.background.dispose();
+  scene.background = backdrop(own ? BACKDROP : BACKDROP.map((s) => '#' + tint(new THREE.Color(s), hue, 0.7).getHexString()));
+}
+
 // uniforms shared by every material that sits on the body
 const U = {
   uTime: { value: 0 },
@@ -92,6 +114,7 @@ const U = {
   uPx: { value: 1 },
   uCoreRest: { value: new THREE.Vector3(0, -0.12, 0.84) },
   uCore: { value: 0.5 },
+  uMouth: { value: new THREE.Vector3(0, 0.22, 0) },                // speaking: how far open, half-width, how visible
   hc0: { value: C.white }, hc1: { value: C.amber }, hc2: { value: C.orange }, hc3: { value: C.deep },
 };
 
@@ -113,10 +136,14 @@ uniform float uPx;
 uniform vec3 uCoreRest;
 uniform float uCore;
 uniform vec3 hc0, hc1, hc2, hc3;
+uniform vec3 uMouth;
+const float MOUTH_Y = -0.56;
 // how much of the head's rotation a point takes: all of it above the jaw, none on the chest, a blend on the neck
 float headW(float y) { return smoothstep(-1.4, -0.75, y); }
 vec3 deform(vec3 p) {
   float w = headW(p.y);
+  // speaking: the jaw drops a little with the mouth
+  p.y -= 0.45 * uMouth.x * smoothstep(0.0, 0.5, p.z) * (1.0 - smoothstep(-0.72, -0.58, p.y)) * smoothstep(-1.15, -0.85, p.y);
   vec3 r = uHeadRot * (p - uPivot) + uPivot;
   vec3 q = mix(p, r, w);
   float chest = 1.0 - smoothstep(-2.4, -1.45, p.y);
@@ -278,6 +305,10 @@ void main() {
   float wf = uBands.x * sin(p.x * 8.0 - uTime * 6.0) + uBands.y * sin(p.x * 15.0 + uTime * 9.5)
            + uBands.z * sin(p.x * 27.0 - uTime * 15.0) + uBands.w * sin(p.x * 41.0 + uTime * 22.0);
   vec3 rest = p + aNormal * (0.004 + 0.022 * uRipple * wave) + vec3(0.0, 0.014 * uRipple * wave + 0.028 * uWave * glow * wf, 0.0);
+  // the face's lines part round the open mouth and close up again behind it
+  float mu = p.x / (uMouth.y * 1.12), md = p.y - MOUTH_Y;
+  float parting = pow(max(0.0, 1.0 - mu * mu), 0.6) * smoothstep(0.1, 0.4, p.z) * uMouth.z;
+  rest.y += (md < 0.0 ? -1.0 : 1.0) * (uMouth.x + 0.045) * parting * exp(-abs(md) / 0.1);
   vec4 mv = modelViewMatrix * vec4(deform(rest), 1.0);
   vec3 n = normalize(normalMatrix * deformN(p, aNormal));
   float facing = abs(dot(n, normalize(-mv.xyz)));
@@ -293,7 +324,10 @@ void main() {
   float torsoLift = mix(mix(3.0, 2.0, smoothstep(-1.4, -1.1, p.y)), 0.8, smoothstep(-1.0, -0.88, p.y));   // body lifted, the head as it was   // the chest lines glow as strongly as the head
   float isTorso = 1.0 - smoothstep(-1.25, -1.05, p.y);              // below the jaw the lines face us lit, the outline only a little brighter
   float top = 1.0 - 0.8 * isTorso * smoothstep(0.55, 0.85, aNormal.y);   // the tops of the shoulders, seen from just above
-  vCol = col * top * mix(edge, smoothstep(0.0, 0.12, facing), isTorso) * mix(0.65 + 1.4 * rim, 1.3 + 1.8 * rim, isTorso) * rb * body * chest * torsoLift * tw * uLine * (1.0 + h * 0.9) * (1.0 + 0.7 * uWave * glow * abs(wf));
+  // the neck: as calm as the head it carries, with no bright outline, easing into the shoulders
+  float neck = (1.0 - smoothstep(-1.0, -0.86, p.y)) * smoothstep(-1.99, -1.44, p.y);
+  float calm = mix(1.0, mix(0.42, 0.13, smoothstep(0.15, 0.8, rim)), neck);
+  vCol = col * calm * top * mix(edge, smoothstep(0.0, 0.12, facing), isTorso) * mix(0.65 + 1.4 * rim, 1.3 + 1.8 * rim, isTorso) * rb * body * chest * torsoLift * tw * uLine * (1.0 + h * 0.9) * (1.0 + 0.7 * uWave * glow * abs(wf));
   gl_PointSize = uPx * (1.0 + aSeed.y * 0.45) * (6.5 / -mv.z);
   gl_Position = projectionMatrix * mv;
 }`,
@@ -390,8 +424,8 @@ function samplerSet() {
 // half-width of the body's outline from the jaw down (the head scan above y -1.35, the grown torso below)
 const BODY = {
   // traced off the reference on a grid, in head widths: a long straight neck, a broad ~25 degree flare, round shoulders
-  Y: [-0.85, -0.95, -1.05, -1.2, -1.32, -1.42, -1.52, -1.62, -1.76, -1.87, -2.0, -2.16, -2.37, -2.57, -2.84, -3.12, -4.7],
-  W: [0.5, 0.45, 0.4, 0.42, 0.44, 0.5, 0.6, 0.75, 1.09, 1.5, 1.84, 2.04, 2.18, 2.27, 2.31, 2.38, 2.45],
+  Y: [-0.85, -0.95, -1.05, -1.186, -1.292, -1.4, -1.52, -1.63, -1.77, -1.88, -2.0, -2.14, -2.3, -2.45, -2.68, -2.96, -4.7],
+  W: [0.5, 0.45, 0.42, 0.425, 0.44, 0.49, 0.59, 0.75, 1.07, 1.45, 1.8, 2.02, 2.18, 2.27, 2.31, 2.38, 2.45],
 };
 const CONTOUR = { count: 160000, D: 28, A: 7, half: 0.003, bead: 0.03, beadHalf: 0.0055 };
 let contours = null;
@@ -400,7 +434,7 @@ let contours = null;
  * r dithers the borders between patterns.
  */
 function lineDist(p, r) {
-  if (r < smooth(-1.0, -0.88, p.y)) {                              // the head: rings, ending at the jaw
+  if (r < smooth(-1.62, -1.24, p.y)) {                              // the head and neck: rings, melting into the shoulders' lines
     const u = p.y * CONTOUR.D + 0.45 * Math.sin(p.x * 2.3 + p.z * 1.7) + 0.25 * Math.sin(p.z * 4.1 - p.x * 1.3 + 1.7);
     const dz = p.z - BC.head;
     return [Math.abs(u - Math.round(u)) / CONTOUR.D, Math.atan2(p.x, dz) * Math.hypot(p.x, dz)];
@@ -408,8 +442,8 @@ function lineDist(p, r) {
   // below the jaw: field lines run down the neck and fan out over the shoulders (denser toward the outline),
   // and each side of the chest carries its own nested arches
   const ax = Math.abs(p.x), W = catmull(BODY.Y, BODY.W, p.y);
-  if (p.y < -1.9) {
-    const dx = ax - 1.02, dy = p.y + 2.98, ad = dy > 0 ? Math.hypot(dx, dy * 1.22) : Math.abs(dx);   // measured off the reference
+  if (p.y < -1.74) {
+    const dx = ax - 1.02, dy = p.y + 2.82, ad = dy > 0 ? Math.hypot(dx, dy * 1.22) : Math.abs(dx);   // measured off the reference
     if (ad < 1.16 && ax / W < 0.86) { const u = ad * 9; return [Math.abs(u - Math.round(u)) / 9, dy > 0 ? Math.atan2(dy, dx) * ad : p.y]; }
   }
   const sN = Math.min(1, ax / W), t = sN ** 1.35 * 16, dt = 1.35 * Math.max(sN, 0.08) ** 0.35 * 16;
@@ -439,6 +473,61 @@ function buildContours() {
   contours = new THREE.Points(g, contourMat);
   contours.frustumCulled = false; contours.renderOrder = 1;
   bust.add(contours);
+}
+
+// ------------------------------------------------------------------------------------------------ the mouth
+// Two lips of the same luminous beads, there only while Ultron speaks. The shape is worked out in the shader.
+const mouthMat = new THREE.ShaderMaterial({
+  uniforms: { ...U, cBright: { value: C.bright }, cHot: { value: C.white } },
+  vertexShader: GLSL_BODY + /* glsl */`
+uniform vec3 cBright, cHot;
+attribute vec4 aLip;                                                // along the lip -1..1, upper +1 / lower -1, row 0..1 outward, random
+varying vec3 vCol;
+void main() {
+  float u = aLip.x, round_ = pow(max(0.0, 1.0 - u * u), 0.72);
+  float bow = 1.0 - 0.3 * exp(-u * u / 0.02);                       // the dip in the middle of the upper lip
+  float thick = pow(max(0.0, 1.0 - u * u), 0.5) * (aLip.y > 0.0 ? 0.05 * bow : 0.064);
+  vec3 p = position;
+  p.x = u * uMouth.y;
+  p.y = MOUTH_Y + aLip.y * (uMouth.x * round_ + 0.004 + aLip.z * thick);
+  p.z += 0.02 + 0.03 * sin(aLip.z * 3.1416) * round_;               // the lips stand out a little
+  vec4 mv = modelViewMatrix * vec4(mix(p, uHeadRot * (p - uPivot) + uPivot, headW(p.y)), 1.0);
+  float tw = 0.75 + 0.25 * sin(uTime * (1.5 + aLip.w * 3.0) + aLip.w * 60.0);
+  vCol = mix(mix(cBright, cHot, 0.12), cBright, smoothstep(0.0, 0.3, aLip.z)) * mix(1.6, 0.65, aLip.z) * tw * (1.0 - smoothstep(0.86, 1.0, abs(u))) * uMouth.z;
+  gl_PointSize = uPx * (1.55 + aLip.w * 0.4) * (6.5 / -mv.z);
+  gl_Position = projectionMatrix * mv;
+}`,
+  fragmentShader: contourMat.fragmentShader,
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+});
+let mouth = null;
+function buildMouth() {
+  if (mouth) { bust.remove(mouth); mouth.geometry.dispose(); }
+  const pos = [], lip = [], along = 30, rows = 4;
+  for (const side of [1, -1]) for (let r = 0; r < rows; r++) for (let i = 0; i < along; i++) {
+    const u = ((i + 0.5 + (r % 2) * 0.5) / along) * 2 - 1;
+    if (Math.abs(u) >= 1) continue;
+    const z = surfZ(u * 0.26, -0.56);
+    pos.push(0, 0, z === null ? 0.7 : z); lip.push(u, side, r / (rows - 1), rnd());
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aLip', new THREE.Float32BufferAttribute(lip, 4));
+  mouth = new THREE.Points(g, mouthMat);
+  mouth.frustumCulled = false; mouth.renderOrder = 5; mouth.visible = false;
+  bust.add(mouth);
+}
+// how each sound shapes the mouth: [open, half-width]
+const SOUNDS = [[1, 0.215], [0.85, 0.16], [0.55, 0.245], [0.35, 0.26], [0.5, 0.14], [0.75, 0.23]];
+const lips = { open: 0, wide: 0.225, show: 0, sound: SOUNDS[0] };
+function moveMouth(dt, speaking) {
+  const near = (from, to, time) => from + (to - from) * (1 - Math.exp(-dt / time));
+  const loud = speaking ? Math.min(1, Math.max(0, fx.fast * 1.25 - 0.06)) : 0;
+  lips.open = near(lips.open, 0.12 * lips.sound[0] * loud, loud > 0.05 ? 0.035 : 0.06);
+  lips.wide = near(lips.wide, loud > 0.08 ? lips.sound[1] : 0.225, 0.06);
+  lips.show = near(lips.show, speaking ? 1 : 0, speaking ? 0.12 : 0.3);
+  U.uMouth.value.set(lips.open, lips.wide, lips.show);
+  if (mouth) mouth.visible = lips.show > 0.01;
 }
 
 // ------------------------------------------------------------------------------------------------ dispersion particles
@@ -582,7 +671,7 @@ function growNetwork(roots, opt) {
 }
 
 const CORE2 = new THREE.Vector2(0, -0.12);      // mid-face, where the focal glow sits
-const NODE2 = new THREE.Vector2(0, -2.35);      // the chest node the throat veins run down to
+const NODE2 = new THREE.Vector2(0, -2.19);      // the chest node the throat veins run down to
 let coreRest = new THREE.Vector3(0, -0.12, 0.84), nodeRest = new THREE.Vector3(0, -2.62, 0.5);
 
 function buildSynapses() {
@@ -1003,6 +1092,7 @@ function setBust(geometries) {
   buildSurfaceMap();
   rnd = mulberry32(99);
   buildContours();
+  buildMouth();
   buildParticles();
   buildSynapses();
 }
@@ -1152,11 +1242,18 @@ function featurelessLPS(src) {
     if (P[i + 1] > -0.6 && i < n0 * 3) fz = Math.max(fz, P[i + 2]);
   }
   for (let i = 2; i < P.length; i += 3) P[i] += 0.84 - fz;
-  // a slimmer neck, as on the reference (narrowest halfway between the jaw and the shoulders)
-  for (let i = 0; i < P.length; i += 3) { const k = Math.exp(-(((P[i + 1] + 1.13) / 0.12) ** 2)); P[i] *= 1 - 0.17 * k; }
+  // 5. a real head is never even, and this one's neck has a kink on one side: keep the good side (+x) and mirror it.
+  //    Triangles across the middle are pressed onto it, so the two halves share one seam.
+  const nP = P.length / 3, even = [];
+  for (let i = 0; i < nP; i++) P.push(-Math.max(0, P[3 * i]), P[3 * i + 1], P[3 * i + 2]);
+  for (let t = 0; t < idx.length; t += 3) {
+    const [i, j, k] = [idx[t], idx[t + 1], idx[t + 2]];
+    if (P[3 * i] > 0 || P[3 * j] > 0 || P[3 * k] > 0) even.push(i, j, k, i + nP, k + nP, j + nP);
+  }
+  for (let i = 0; i < nP; i++) P[3 * i] = Math.max(0, P[3 * i]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setIndex(idx);
+  g.setIndex(even);
   const welded = mergeVertices(g, 1e-3);                              // no crease where the scan meets the grown torso
   welded.computeVertexNormals();
   return welded;
@@ -1221,7 +1318,12 @@ function synthBands(l, m) {
   const t = clock.t;
   return [l * 0.95, l * (0.5 + 0.5 * m) * (0.8 + 0.2 * Math.sin(t * 13)), l * (0.2 + 0.6 * m) * (0.7 + 0.3 * Math.sin(t * 21 + 1)), l * 0.4 * m * (0.6 + 0.4 * Math.sin(t * 29 + 2))];
 }
+// The loudness of Ultron's real voice, while the Ultron window is the one playing it.
+const heard = { level: 0, at: -1e9 };
 function voice() {
+  if (st.state === 'speaking' && performance.now() - heard.at < 250) {
+    const l = heard.level; return { level: l, mid: l * 0.8, bands: synthBands(l, l * 0.8) };
+  }
   if (st.state === 'speaking') { const c = cadence(); return { ...c, bands: synthBands(c.level, c.mid) }; }
   return { level: 0, mid: 0, bands: [0, 0, 0, 0] };
 }
@@ -1266,10 +1368,12 @@ function update(dt) {
   if (fx.fast - fx.slow < 0.04 || fx.fast < 0.12) fx.armed = true;
   if (s === 'speaking' && fx.armed && fx.fast - fx.slow > 0.1 && fx.fast > 0.2 && t - fx.lastOnset > 0.09) {
     fx.lastOnset = t; fx.armed = false;
+    lips.sound = SOUNDS[Math.floor(Math.random() * SOUNDS.length)];
     fx.kick = Math.min(1.4, fx.kick + 0.5 + 0.6 * fx.fast);
-    fireBurst(faceSyn, 0.35 + 0.45 * v.level, 1.7 + v.mid);
+    fireBurst(faceSyn, 0.2 + 0.25 * v.level, 1.7 + v.mid);
     if (fx.fast > 0.7 && Math.random() < 0.25) head.pitch.v += 0.3;       // a small emphasis nod on strong syllables
   }
+  moveMouth(dt, s === 'speaking');
   fx.kick *= Math.exp(-dt / 0.12);
   fx.nodeKick *= Math.exp(-dt / 0.25);
 
@@ -1316,7 +1420,7 @@ function update(dt) {
 
   // face: core light, ripples through the contour rings, synapse firing
   const base = { idle: 0.42 + 0.06 * U.uBreath.value, listening: 0.5, thinking: 0.6, speaking: 0.55 }[s];
-  const coreT = base + 1.1 * (s === 'speaking' ? fx.fast : 0) + 0.6 * fx.kick;
+  const coreT = base + (s === 'speaking' ? 0.35 * fx.fast + 0.2 * fx.kick : 0.6 * fx.kick);
   fx.core += (coreT - fx.core) * (1 - Math.exp(-dt / (coreT > fx.core ? 0.01 : 0.07)));
   const rippleT = s === 'speaking' ? 0.08 + 0.3 * fx.fast : s === 'listening' ? 0.05 : 0.02;
   const rbT = s === 'speaking' ? 0.3 + 1.8 * fx.fast : s === 'listening' ? 0.18 : s === 'thinking' ? 0.15 : 0.05;
@@ -1336,8 +1440,8 @@ function update(dt) {
   radar.scale.setScalar(1 + 0.015 * Math.sin(t * 1.4) + 0.05 * (1 - RADAR.on));
 
   const fu = faceSyn.mat.uniforms, vu = veinSyn.mat.uniforms;
-  fu.uBase.value = { idle: 0.13, listening: 0.17, thinking: 0.22, speaking: 0.17 + 0.4 * fx.fast }[s];
-  fu.uFire.value = s === 'speaking' ? 0.4 * fx.fast + 0.25 * v.mid : s === 'thinking' ? 0.1 : 0;
+  fu.uBase.value = { idle: 0.13, listening: 0.17, thinking: 0.22, speaking: 0.15 + 0.12 * fx.fast }[s];
+  fu.uFire.value = s === 'speaking' ? 0.15 * fx.fast + 0.1 * v.mid : s === 'thinking' ? 0.1 : 0;
   vu.uBase.value = 0.06 + (s === 'thinking' ? 0.06 : 0);
   vu.uShimmer.value = s === 'idle' ? 0.14 : 0.07;
   vu.uFire.value = s === 'thinking' ? 0.22 : 0;
@@ -1363,7 +1467,7 @@ function deformPoint(p) {
 
 // ------------------------------------------------------------------------------------------------ the Ultron window
 const OK_PARENT = (o) => { try { const u = new URL(o); return ['localhost', '127.0.0.1', 'tauri.localhost'].includes(u.hostname) && u.port === location.port; } catch { return false; } };
-addEventListener('message', (e) => { if (OK_PARENT(e.origin) && e.data?.state) setState(e.data.state, 'ultron'); });
+addEventListener('message', (e) => { if (!OK_PARENT(e.origin)) return; if (typeof e.data?.accent === 'string') setAccent(e.data.accent); if (Number.isFinite(e.data?.level)) { heard.level = Math.min(1, Math.max(0, e.data.level)); heard.at = performance.now(); } if (e.data?.state) setState(e.data.state, 'ultron'); });
 
 // ------------------------------------------------------------------------------------------------ sizing & loop
 function fit() {
@@ -1393,9 +1497,9 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 window.Sentinel = {
-  setState: (s) => setState(s, 'api'),
+  setState: (s) => setState(s, 'api'), setAccent,
   getState: () => st.state,
-  debug: { scene, camera, bloom, RIP, U, RADAR, renderer, head, fx, st, get contours() { return contours; } },
+  debug: { scene, camera, bloom, RIP, U, RADAR, renderer, head, fx, st, lips, get contours() { return contours; } },
 };
 // without the head the bare core is a blinding white glow: stay dark until it is there
 loadDefaultBust().finally(() => {

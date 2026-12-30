@@ -20,6 +20,11 @@ See the [phone web app guide](docs/user-guide/phone.md).
 pause, and answers as soon as it reads as finished instead of always waiting the full
 pause. The first words are spoken sooner.
 
+**Ask about a picture.** Paste, drop or pick one in the Ultron window's command bar.
+
+**The humanoid.** It follows the colour picked in Settings, has a mouth that moves with
+the voice, and a natural neck.
+
 **Fixed:** short questions ("what time is it?") were ignored with the local ears.
 
 **Fixed:** on phones with an older Android System WebView (before 116), every AI key failed

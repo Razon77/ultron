@@ -2620,6 +2620,8 @@ class _ReplyRequest(BaseModel):
     events: bool = False
     # Vision mode: one webcam frame (JPEG data URL) to answer about. Never stored.
     image: str | None = Field(None, max_length=3_000_000)
+    # The image is a picture the user attached, not the webcam.
+    attached: bool = False
     # Heard rather than typed: answering a pending action then needs a voice match.
     spoken: bool = False
 
@@ -2745,16 +2747,20 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                 "",
             )
             # Vision mode: look first, then the brain answers as usual (not for PC commands)
-            if req.image and not vision_mode.is_command(str(last)):
+            if req.image and (req.attached or not vision_mode.is_command(str(last))):
                 if req.events:
                     yield event_frame(
                         {"type": "tool", "name": "look", "phase": "start"}
                     )
-                seen = vision_mode.look(req.image, str(last))
+                ask = {}
+                if req.attached:
+                    q = str(last).strip()[:400]
+                    ask["prompt"] = vision_mode.ATTACHED.replace("{q}", q)
+                seen = vision_mode.look(req.image, str(last), **ask)
                 if req.events:
                     yield event_frame({"type": "tool", "name": "look", "phase": "end"})
                 logger.info("Vision mode saw: %s", seen[:160])
-                messages = vision_mode.with_view(messages, seen)
+                messages = vision_mode.with_view(messages, seen, req.attached)
             for item in reply_events(req.conversation_id, messages):
                 if isinstance(item, str):
                     said += item
