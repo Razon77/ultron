@@ -690,7 +690,7 @@ _GUARD_DESKTOP = (
     "screen before looking with desktop_elements in this turn. If what the user named isn't "
     "there, say so in one sentence and stop: don't press keys, go back or search to hunt for it. "
     "A whole job inside one app that needs several clicks (find a setting, calculate, fill in a page) "
-    "goes to screen_task once, not to single clicks. For a film or series in Disney+ or Prime Video "
+    "goes to screen_task once, not to single clicks. For a film or series to watch, but not on YouTube, "
     "call play_film. "
 )
 _GUARD_CORE_TOOLS = (

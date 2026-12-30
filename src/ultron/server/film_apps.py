@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import re
 import time
+from collections.abc import Sequence
 from typing import Any
 
 _APPS = {  # key: (name, what its window's title looks like)
@@ -25,7 +26,8 @@ TOOLS = [
             "name": "play_film",
             "description": "Find a film or series by name in Disney+ or Prime Video "
             "and play it. It opens the app, searches, picks the title and presses play "
-            "by itself; it refuses buttons for buying or renting.",
+            "by itself; it refuses buttons for buying or renting. When the user names "
+            "no app, leave 'app' out: it finds out which one has it.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -35,15 +37,15 @@ TOOLS = [
                         "description": "The title, with its number if it has one",
                     },
                 },
-                "required": ["app", "title"],
+                "required": ["title"],
             },
         },
     }
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
 
-_GOAL = """Play "{title}" in this app. The title may have been misheard: work out \
-which film or series is meant. Search for it unless it is on screen; if the app \
+_GOAL = """Play "{title}"{also} in this app. The title may have been misheard: work \
+out which film or series is meant. Search for it unless it is on screen; if the app \
 doesn't have it, or only for rent or sale, fail and say which. A number in the title \
 means that part of the series, not another one. Don't settle for a trailer or a \
 different title. \
@@ -81,7 +83,8 @@ def _open(app: str) -> int:
     return _hwnd(app)
 
 
-def play(app: str, title: str) -> str:
+def play(app: str, title: str, names: Sequence[str] = ()) -> tuple[bool, str]:
+    """(it plays, what to tell the user). *names*: what else the title is called."""
     from ultron.server import desktop_control as d
     from ultron.server import media_sessions, screen_task
 
@@ -91,29 +94,32 @@ def play(app: str, title: str) -> str:
     if old and (screen_task.sounding(old) or media_sessions.players(name)):
         _close(old)
     if not _open(app):
-        return (
+        return False, (
             f"I couldn't open {name}. Install it as an app from your browser's menu "
             "and sign in first."
         )
+    also = f" (also called: {'; '.join(names)})" if names else ""
     ok, text = screen_task.work(
         lambda: _hwnd(app),
-        _GOAL.format(title=title),
+        _GOAL.format(title=title, also=also),
         name.lower(),
         lambda: screen_task.sounding(_hwnd(app)) or media_sessions.film_on(name),
     )
     if d.HALT():  # the last click may have started it after all
         media_sessions.pause(name)
-        return "Stopped."
+        return False, "Stopped."
     if ok:
-        return f"Playing in {name}: {text or title}."
-    return f"“{title}” didn't start in {name}: {text}"
+        return True, f"Playing in {name}: {text or title}."
+    return False, f"“{title}” didn't start in {name}: {text}"
 
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
-    from ultron.server import screen_jobs
+    from ultron.server import film_finder, screen_jobs
 
     app = str(args.get("app") or "").lower()
     title = " ".join(str(args.get("title") or "").split())[:120]
-    if app not in _APPS or not title:
-        return f"Say which title, and in which app: {', '.join(_APPS)}."
-    return {"final": screen_jobs.run(lambda: play(app, title))}
+    if not title or (app and app not in _APPS):
+        return f"Say which title, and in which app if you know: {', '.join(_APPS)}."
+    if not app:
+        return {"final": screen_jobs.run(lambda: film_finder.play(title))}
+    return {"final": screen_jobs.run(lambda: play(app, title)[1])}

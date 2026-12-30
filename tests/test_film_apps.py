@@ -60,7 +60,14 @@ def test_no_powershell_is_no_player(monkeypatch):
 if sys.platform == "win32":
     from tests.screen_fakes import FakeApp
     from ultron.server import desktop_control as d
-    from ultron.server import film_apps, screen_jobs, screen_task
+    from ultron.server import (
+        film_apps,
+        film_finder,
+        pc_control,
+        screen_jobs,
+        screen_task,
+    )
+    from ultron.server import ultron_brain as brain
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
@@ -155,3 +162,97 @@ def test_no_such_app(disney, monkeypatch):
     monkeypatch.setattr(film_apps, "_open", lambda name: 0)
     assert "Install it as an app" in disney.play()
     assert "Say which" in film_apps.run("play_film", {"app": "vhs", "title": "x"}, "")
+
+
+# -- no app named
+
+
+@pytest.fixture
+def apps(monkeypatch, tmp_path):
+    """Both installed; *has* says where the film really plays."""
+    got = NS(has=[], tried=[], names=[], halt=False, clock=[0.0])
+
+    def play(app, title, names=()):
+        got.tried.append(app)
+        got.names.append(list(names))
+        return (True, f"Playing in {app}.") if app in got.has else (False, f"No {app}.")
+
+    links = {"disney+": "", "prime video": ""}
+    monkeypatch.setattr(pc_control, "_start_menu_shortcuts", lambda: links)
+    monkeypatch.setattr(film_apps, "_hwnd", lambda app: 0)
+    monkeypatch.setattr(film_apps, "play", play)
+    monkeypatch.setattr(film_finder, "_file", lambda: tmp_path / "films.json")
+    monkeypatch.setattr(screen_jobs, "run", lambda work: work())
+    monkeypatch.setattr(d, "HALT", lambda: got.halt)
+    hits = [{"title": "Shrek", "link": "", "snippet": "Stream it on Prime Video"}]
+    monkeypatch.setattr(brain, "web_search", lambda q: hits)
+    monkeypatch.setattr(screen_task, "ask", lambda p: "Shrek | Şrek | Prime Video")
+    got.links, got.hits = links, hits
+    got.find = lambda: film_apps.run("play_film", {"title": "Shrek"}, "")["final"]
+    return got
+
+
+@windows_only
+def test_the_webs_hint_goes_first_and_what_worked_is_kept(apps, monkeypatch):
+    apps.has = ["prime"]
+    assert apps.find() == "Playing in prime."
+    assert apps.tried == ["prime"] and apps.names == [["Shrek", "Şrek"]]
+    monkeypatch.setattr(brain, "web_search", lambda q: pytest.fail("known already"))
+    assert apps.find() == "Playing in prime."
+
+
+@windows_only
+def test_a_wrong_hint_or_none_costs_only_a_try(apps, monkeypatch):
+    apps.has = ["disney"]
+    assert apps.find() == "Playing in disney."
+    assert apps.tried == ["prime", "disney"]
+    film_finder._remember("Shrek", "")
+    apps.tried.clear()
+    monkeypatch.setattr(brain, "web_search", lambda q: 1 / 0)
+    assert apps.find() == "Playing in disney." and apps.tried == ["disney"]
+
+
+@windows_only
+def test_gone_from_where_it_was(apps):
+    film_finder._remember("Shrek", "prime")
+    assert apps.find() == "No prime. No disney."
+    assert film_finder._seen() == {}
+
+
+@windows_only
+def test_an_answer_naming_other_apps_is_ignored(apps, monkeypatch):
+    for reply in ("Shrek | - | Some Site", "no idea", ""):
+        monkeypatch.setattr(screen_task, "ask", lambda p, r=reply: r)
+        assert film_finder.where("Shrek", ["prime"])[1] == []
+
+
+@windows_only
+def test_stop_or_time_out_tries_no_other_app(apps, monkeypatch):
+    def play(app, title, names=()):
+        apps.tried.append(app)
+        apps.halt = True
+        return False, "Stopped."
+
+    monkeypatch.setattr(film_apps, "play", play)
+    assert apps.find() == "Stopped." and apps.tried == ["prime"]
+    apps.halt = False
+    monkeypatch.setattr(film_finder, "_LONGEST", -1)
+    assert "ran out of time" in apps.find()
+
+
+@windows_only
+def test_a_user_who_took_the_mouse_is_not_followed_to_the_next_app(apps, monkeypatch):
+    def play(app, title, names=()):
+        apps.tried.append(app)
+        return False, "It didn't start: You are using the PC, so I left it to you."
+
+    monkeypatch.setattr(film_apps, "play", play)
+    assert "You are using the PC" in apps.find() and apps.tried == ["prime"]
+
+
+@windows_only
+def test_only_installed_apps_are_tried(apps):
+    del apps.links["disney+"]
+    assert apps.find() == "No prime." and apps.tried == ["prime"]
+    apps.links.clear()
+    assert "None of these is installed" in apps.find()
