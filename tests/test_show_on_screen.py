@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from types import SimpleNamespace as NS
 
@@ -33,7 +34,7 @@ windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only"
 def screen(monkeypatch):
     from ultron.server import desktop_control as d
 
-    s = NS(items=[], lines=[], seen=None, looked=[], rings=[])
+    s = NS(items=[], lines=[], seen=None, looked=[], rings=[], draws=True)
     win = NS(NativeWindowHandle=1, Name="Paint")
     monkeypatch.setattr(d, "_window", lambda app: None if app == "Gone" else win)
     monkeypatch.setattr(d, "focus", lambda h: True)
@@ -42,7 +43,9 @@ def screen(monkeypatch):
     monkeypatch.setattr(d, "_locate", lambda w, t: s.looked.append(t) or s.seen)
     for name in PRESSES:
         monkeypatch.setattr(d, name, lambda *a, **k: pytest.fail("pressed something"))
-    monkeypatch.setattr(show_on_screen, "_ring", lambda at, t: s.rings.append((at, t)))
+    monkeypatch.setattr(
+        show_on_screen, "_ring", lambda at, t: s.rings.append((at, t)) or s.draws
+    )
     s.add = lambda name, kind="Button", x=50, password=False: s.items.append(
         d._El(name, kind, x, 60, password, 40, 20)
     )
@@ -108,11 +111,49 @@ def test_nothing_there_and_no_window(screen):
     assert screen.rings == []
 
 
+@windows_only
+def test_no_picture_when_the_words_could_not_be_read(screen):
+    screen.lines = None
+    screen.seen = (70, 60)
+    assert "won't send a picture" in screen.show("the red heart")
+    assert screen.looked == [] and screen.rings == []
+
+
+@windows_only
+def test_it_says_so_when_nothing_was_drawn(screen):
+    screen.add("Save")
+    screen.draws = False
+    said = screen.show("Save")
+    assert "couldn't draw" in said and "red ring" not in said
+
+
+def test_a_ring_that_died_is_no_ring(monkeypatch):
+    def start(code):
+        def popen(args, **_kw):
+            return real([sys.executable, "-c", code])
+
+        monkeypatch.setattr(show_on_screen.subprocess, "Popen", popen)
+        return show_on_screen._ring([(1, 2, 3, 4)], "x")
+
+    real = subprocess.Popen
+    assert start("raise SystemExit(1)") is False
+    assert start("import time; time.sleep(4)") is True
+
+    def gone(*a, **k):
+        raise OSError
+
+    monkeypatch.setattr(show_on_screen.subprocess, "Popen", gone)
+    assert show_on_screen._ring([(1, 2, 3, 4)], "x") is False
+
+
 def test_the_ring_gets_a_process_of_its_own(monkeypatch):
     started = []
-    monkeypatch.setattr(
-        show_on_screen.subprocess, "Popen", lambda a, **k: started.append(a)
-    )
+
+    def popen(args, **_kw):
+        started.append(args)
+        return NS(wait=lambda seconds: 0)
+
+    monkeypatch.setattr(show_on_screen.subprocess, "Popen", popen)
     show_on_screen._ring([(1, 2, 3, 4)], "x" * 200)
     _exe, script, job = started[0]
     assert script.endswith("screen_ring.py")

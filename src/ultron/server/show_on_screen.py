@@ -45,18 +45,26 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 Box = tuple[int, int, int, int]  # middle x, middle y, width, height on the desktop
 
 
-def _ring(boxes: list[Box], text: str) -> None:
-    """Draw in a process of its own: tkinter wants a main thread to itself."""
+def _ring(boxes: list[Box], text: str) -> bool:
+    """Draw in a process of its own: tkinter wants a main thread to itself. False when
+    that process is gone again at once, so nothing is on the screen."""
     exe = Path(sys.executable).with_name("pythonw.exe")
     job = json.dumps({"boxes": boxes, "text": text[:80], "seconds": SECONDS})
-    subprocess.Popen(
-        [
-            str(exe if exe.exists() else sys.executable),
-            str(Path(__file__).with_name("screen_ring.py")),
-            job,
-        ],
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    try:
+        drawing = subprocess.Popen(
+            [
+                str(exe if exe.exists() else sys.executable),
+                str(Path(__file__).with_name("screen_ring.py")),
+                job,
+            ],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        drawing.wait(1.5)
+    except subprocess.TimeoutExpired:
+        return True  # still drawing
+    except OSError:
+        pass
+    return False
 
 
 def _find(win: Any, what: str) -> list[Box] | str:
@@ -74,7 +82,11 @@ def _find(win: Any, what: str) -> list[Box] | str:
     if named:
         return [(e.x, e.y, e.w, e.h) for e in named]
     lines, left, top = d._read(win)
-    lines = lines or []
+    if lines is None:  # it could hold a password field that nobody can see
+        return (
+            f"I found nothing named “{what}” and couldn't read the words in the window "
+            "either, so I won't send a picture of it."
+        )
     if hits := screen_text.find(lines, what):
         return [(left + x, top + y, 110, 30) for x, y, _line in hits]
     if any(e.password for e in items) or screen_text.asks_for_secret(lines):
@@ -113,7 +125,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             f"I looked but couldn't see “{what}” in {title}. If it is on another page, "
             "that page must be opened first."
         )
-    _ring(found[:MOST], what)
+    if not _ring(found[:MOST], what):
+        return f"I found “{what}” in {title}, but couldn't draw the ring around it."
     if len(found) > MOST:
         return f"“{what}” is there {len(found)} times; the first {MOST} are ringed now."
     if len(found) > 1:
