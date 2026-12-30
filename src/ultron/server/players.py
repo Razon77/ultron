@@ -89,7 +89,7 @@ def resume() -> str:
 
 
 def _positions() -> list[tuple[str, str, int]]:
-    """(app id, Playing/Paused/..., the second it is at) for every player; -1: unknown."""
+    """(app id, state, second it is at or -1 when unknown) for every player."""
     return [
         (app, state, int(at.partition(";")[0])) for app, state, at in _ask("-Where")
     ]
