@@ -46,6 +46,20 @@ export function orderOf(saved: unknown): PanelId[] {
   return [...new Set([...known, ...DEFAULT_ORDER])];
 }
 
+/** Moves a panel above the one before it on the same side (or among the panels that are off). */
+export function moveUp(order: readonly PanelId[], dock: Record<PanelId, Side>, id: PanelId): PanelId[] {
+  const i = order.indexOf(id);
+  let j = i - 1;
+  while (j >= 0 && dock[order[j]] !== dock[id]) j--;
+  const next = [...order];
+  if (i > 0 && j >= 0) [next[j], next[i]] = [next[i], next[j]];
+  return next;
+}
+
+/** True when moveUp would change something: another panel on the same side comes first. */
+export const canMoveUp = (order: readonly PanelId[], dock: Record<PanelId, Side>, id: PanelId) =>
+  order.slice(0, Math.max(0, order.indexOf(id))).some((o) => dock[o] === dock[id]);
+
 /** The panels on one side, in order. With sidebars off there are none. */
 export const panelsOn = (side: Exclude<Side, 'off'>, show: boolean, dock: Record<PanelId, Side>, order: readonly PanelId[]) =>
   show ? order.filter((id) => dock[id] === side) : [];
@@ -109,6 +123,33 @@ export function RemindersPanel({ folded, onFold }: { folded: boolean; onFold: (i
 export const SCRATCH_KEY = 'ultron.scratch';
 export const SCRATCH_MAX = 5000;
 
+const writeScratch = (v: string) => {
+  try {
+    localStorage.setItem(SCRATCH_KEY, v);
+  } catch {
+    /* private mode: not kept */
+  }
+};
+
+/** Saves the latest value `ms` after the last change; flush() saves a waiting value at once. */
+export function laterSaver(write: (v: string) => void, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let waiting: string | null = null;
+  const flush = () => {
+    clearTimeout(timer);
+    if (waiting !== null) write(waiting);
+    waiting = null;
+  };
+  return {
+    set(v: string) {
+      waiting = v;
+      clearTimeout(timer);
+      timer = setTimeout(flush, ms);
+    },
+    flush,
+  };
+}
+
 /** Scratchpad: notes saved in this window's storage. Nothing is sent anywhere. */
 export function ScratchPanel({ folded, onFold }: { folded: boolean; onFold: (id: string) => void }) {
   const [text, setText] = useState(() => {
@@ -118,19 +159,14 @@ export function ScratchPanel({ folded, onFold }: { folded: boolean; onFold: (id:
       return '';
     }
   });
-  const save = useRef(0);
+  const saver = useRef<ReturnType<typeof laterSaver> | null>(null);
+  saver.current ??= laterSaver(writeScratch, 300);
   const change = (v: string) => {
     setText(v);
-    clearTimeout(save.current);
-    save.current = window.setTimeout(() => {
-      try {
-        localStorage.setItem(SCRATCH_KEY, v);
-      } catch {
-        /* private mode: not kept */
-      }
-    }, 300);
+    saver.current!.set(v);
   };
-  useEffect(() => () => clearTimeout(save.current), []);
+  // Closing or switching off the panel within the 300 ms still keeps the last words.
+  useEffect(() => () => saver.current!.flush(), []);
   return (
     <Panel id="scratch" title="Scratchpad" folded={folded} onFold={onFold} summary={text.split('\n')[0] || 'Empty'}>
       <label className="sr-only" htmlFor="jv-scratch">Scratchpad</label>
@@ -146,13 +182,8 @@ export function SidebarSettings({ show, dock, order, onChange }: {
   onChange: (p: { sidebars?: boolean; dock?: Record<PanelId, Side>; dockOrder?: PanelId[] }) => void;
 }) {
   const byId = Object.fromEntries(PANELS.map((p) => [p.id, p])) as Record<PanelId, (typeof PANELS)[number]>;
-  const up = (id: PanelId) => {
-    const i = order.indexOf(id);
-    if (i <= 0) return;
-    const next = [...order];
-    [next[i - 1], next[i]] = [next[i], next[i - 1]];
-    onChange({ dockOrder: next });
-  };
+  const up = (id: PanelId) => onChange({ dockOrder: moveUp(order, dock, id) });
+
   return (
     <fieldset className="jv-sideset">
       <legend>Sidebars</legend>
@@ -164,13 +195,13 @@ export function SidebarSettings({ show, dock, order, onChange }: {
         <>
           <p className="jv-hint">Put each panel on the left or right, or turn it off. The arrow moves a panel up its side.</p>
           <ul>
-            {order.map((id, i) => (
+            {order.map((id) => (
               <li key={id}>
                 <span>{byId[id].label}<small>{byId[id].hint}</small></span>
                 <select aria-label={`${byId[id].label} position`} value={dock[id]} onChange={(e) => onChange({ dock: { ...dock, [id]: e.target.value as Side } })}>
                   {SIDES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
-                <button type="button" className="jv-icon jv-up" onClick={() => up(id)} disabled={i === 0} aria-label={`Move ${byId[id].label} up`}>
+                <button type="button" className="jv-icon jv-up" onClick={() => up(id)} disabled={!canMoveUp(order, dock, id)} aria-label={`Move ${byId[id].label} up`}>
                   <ArrowUp size={16} aria-hidden />
                 </button>
               </li>

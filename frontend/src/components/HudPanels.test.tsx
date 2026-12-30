@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_DOCK, DEFAULT_ORDER, dockOf, orderOf, panelsOn, ScratchPanel, SidebarSettings } from './HudPanels';
+import { canMoveUp, DEFAULT_DOCK, DEFAULT_ORDER, dockOf, laterSaver, moveUp, orderOf, panelsOn, ScratchPanel, SidebarSettings } from './HudPanels';
 
 describe('saved layout', () => {
   it("is today's layout with nothing saved", () => {
@@ -78,4 +78,53 @@ it('the scratchpad starts from what this window saved, capped', () => {
   expect(html).toContain('x'.repeat(5000) + '</textarea>');
   expect(html).not.toContain('x'.repeat(5001));
   vi.unstubAllGlobals();
+});
+
+describe('the up arrow', () => {
+  it('swaps with the panel before it on the same side, skipping the other side and the panels that are off', () => {
+    // System is the first panel on the right; the one before it in the list (Transcript) is on the left.
+    expect(canMoveUp(DEFAULT_ORDER, DEFAULT_DOCK, 'system')).toBe(false);
+    expect(moveUp(DEFAULT_ORDER, DEFAULT_DOCK, 'system')).toEqual(DEFAULT_ORDER);
+    expect(moveUp(DEFAULT_ORDER, DEFAULT_DOCK, 'now')).toEqual(['transcript', 'now', 'system', 'test', 'bounty', 'reminders', 'scratch']);
+    // Scratchpad on the right moves above Bounty, past Reminders (off).
+    const dock = { ...DEFAULT_DOCK, scratch: 'right' as const };
+    expect(moveUp(DEFAULT_ORDER, dock, 'scratch')).toEqual(['transcript', 'system', 'now', 'test', 'scratch', 'reminders', 'bounty']);
+    expect(panelsOn('right', true, dock, moveUp(DEFAULT_ORDER, dock, 'scratch'))).toEqual(['system', 'now', 'test', 'scratch', 'bounty']);
+  });
+
+  it('is off for the first panel on its side', () => {
+    const dock = { ...DEFAULT_DOCK, reminders: 'left' as const };
+    expect(canMoveUp(DEFAULT_ORDER, dock, 'transcript')).toBe(false);
+    expect(canMoveUp(DEFAULT_ORDER, dock, 'reminders')).toBe(true);
+    expect(moveUp(DEFAULT_ORDER, dock, 'transcript')).toEqual(DEFAULT_ORDER);
+  });
+});
+
+describe('Scratchpad saving', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('saves 300 ms after the last change', () => {
+    vi.useFakeTimers();
+    const write = vi.fn();
+    const s = laterSaver(write, 300);
+    s.set('a');
+    s.set('ab');
+    vi.advanceTimersByTime(299);
+    expect(write).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(write).toHaveBeenCalledExactlyOnceWith('ab');
+  });
+
+  it('keeps the last words when the panel closes before the timer', () => {
+    vi.useFakeTimers();
+    const write = vi.fn();
+    const s = laterSaver(write, 300);
+    s.set('last words');
+    s.flush(); // what the panel's cleanup does
+    expect(write).toHaveBeenCalledExactlyOnceWith('last words');
+    vi.advanceTimersByTime(1000);
+    expect(write).toHaveBeenCalledTimes(1); // not saved twice
+    s.flush();
+    expect(write).toHaveBeenCalledTimes(1); // nothing waiting
+  });
 });

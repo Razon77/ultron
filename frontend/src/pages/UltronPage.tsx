@@ -1980,10 +1980,6 @@ export function UltronPage() {
             <ChevronDown className="jv-chev" size={16} aria-hidden />
           </button>
           <div className="jv-body" inert={folded.log}>
-          {/* Screen readers hear each reply once it is finished, not every streamed word. */}
-          <p className="sr-only" aria-live="polite">
-            {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
-          </p>
           <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
@@ -2150,6 +2146,7 @@ bounty.active && bounty.recent && (
     left.length === 1 && left[0] === 'transcript' ? panel('transcript')
     : left.length ? <div className="jv-left">{left.map((id) => <Fragment key={id}>{panel(id)}</Fragment>)}</div>
     : null;
+  const transcriptShown = left.includes('transcript') || right.includes('transcript');
   const rightSide = right.length ? <div className="jv-right">{right.map((id) => <Fragment key={id}>{panel(id)}</Fragment>)}</div> : null;
 
   return (
@@ -2399,6 +2396,17 @@ bounty.active && bounty.recent && (
                   {l.text || '···'}
                 </p>
               ))}
+          </div>
+        )}
+        {/* Screen readers hear each reply once it is finished, not every streamed word. Outside
+            the panels, so it still works with the Transcript off. */}
+        <p className="sr-only" aria-live="polite">
+          {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
+        </p>
+        {/* With the Transcript off, an error report still shows, on its own. */}
+        {errorReport && !transcriptShown && (
+          <div className="jv-error-alone">
+            <ErrorReportPanel report={errorReport} onDismiss={() => setErrorReport(null)} />
           </div>
         )}
       </main>
@@ -3282,6 +3290,8 @@ const CSS = `
 @keyframes jv-fade{from{opacity:0}}
 @keyframes jv-slide{from{transform:translateX(30px);opacity:0}}
 /* Settings -> Sidebars (components/HudPanels.tsx) */
+/* An error report with the Transcript off: top centre, where the server-down banner sits */
+.jv-error-alone{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:min(420px,calc(100% - 48px));z-index:2}
 .jv-left{position:absolute;top:8px;left:24px;bottom:8px;width:min(340px,27vw);display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:8px}
 .jv-left>.jv-panel{flex:none}
 .jv-left>.jv-log,.jv-right>.jv-log{position:static;width:auto;max-height:min(50vh,420px)}
@@ -3305,6 +3315,7 @@ const CSS = `
   .jv-log .jv-log-body{max-height:40vh}
   .jv-left{position:static;order:2;width:100%;overflow:visible;padding-bottom:0;flex:none}
   .jv-left>.jv-log,.jv-right>.jv-log{max-height:none}
+  .jv-error-alone{position:static;order:2;width:100%;transform:none}
   .jv-core{width:min(70vw,46vh,420px);min-width:160px}
   .jv-clock{display:none}
 }
