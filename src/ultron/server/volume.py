@@ -67,9 +67,7 @@ class _Devices(comtypes.IUnknown):
     _iid_ = GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
     _methods_ = (
         _method("EnumAudioEndpoints", _UINT, _UINT, gives=_VOID),
-        _method(
-            "GetDefaultAudioEndpoint", _UINT, _UINT, gives=ctypes.POINTER(_Device)
-        ),
+        _method("GetDefaultAudioEndpoint", _UINT, _UINT, gives=ctypes.POINTER(_Device)),
     )
 
 
