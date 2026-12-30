@@ -25,7 +25,7 @@ TOOLS = [
             "name": "play_film",
             "description": "Find a film or series by name in Disney+ or Prime Video "
             "and play it. It opens the app, searches, picks the title and presses play "
-            "by itself; it never buys or rents.",
+            "by itself; it refuses buttons for buying or renting.",
             "parameters": {
                 "type": "object",
                 "properties": {

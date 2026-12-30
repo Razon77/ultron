@@ -23,7 +23,8 @@ class FakeApp:
         self.opens: dict[str, str] = {}  # item or key -> the page it leads to
         self.names: dict[str, str] = {}  # page -> the window's title, else its name
         self.shows: dict[str, list[str]] = {}  # page -> text that can't be pressed
-        self.focused: tuple[str, str] | None = None  # the text box with the keyboard
+        self.focused: tuple[str, str] | None = None  # (name, kind) with the keyboard
+        self.held: dict[str, str | None] = {}  # text in a box; None: unreadable
         self.did: list = []  # real input, in order
         self.halt = False
         self.now = [0.0]
@@ -47,21 +48,41 @@ class FakeApp:
             "_written": lambda h: self.shows.get(self.page, []),
             "_title": lambda h: self.names.get(self.page, self.page),
             "_focus": lambda h: str(self.focused),
-            "_box": lambda h: self.focused,
             "_nudge": lambda h: None,
             "_last_touch": lambda: 1,
             "sounding": lambda h: False,
-            "_enter_sends": lambda h: "",
+            "_all_text": lambda h: self.shows.get(self.page, []),
         }.items():
             monkeypatch.setattr(screen_task, name, fake)
+        monkeypatch.setattr("uiautomation.GetFocusedControl", self._focused)
         monkeypatch.setattr(screen_safety, "closed", lambda w: False)
+        monkeypatch.setattr(screen_safety, "process", lambda h: "app")
         monkeypatch.setattr(d, "_snapshot", lambda *a, **k: self.items())
         monkeypatch.setattr(d, "_front", lambda: 1)
         monkeypatch.setattr(d, "focus", lambda h: True)
         monkeypatch.setattr(d, "HALT", lambda: self.halt)
         monkeypatch.setattr(d, "click_at", self._click)
         monkeypatch.setattr(d, "press", self._press)
-        monkeypatch.setattr(d, "type_text", lambda t: self.did.append(f"type {t}"))
+        monkeypatch.setattr(d, "type_text", self._typed)
+
+    def _focused(self) -> NS:
+        name, kind = self.focused or ("", "Pane")
+        held = self.held.get(name, "")
+
+        def pattern(_which: int) -> NS | None:
+            return None if held is None else NS(Value=held)
+
+        return NS(
+            Name=name,
+            ControlTypeName=kind + "Control",
+            IsPassword=False,
+            GetPattern=pattern,
+        )
+
+    def _typed(self, text: str) -> None:
+        self.did.append(f"type {text}")
+        if self.focused:
+            self.held[self.focused[0]] = text
 
     def items(self) -> list:
         return self.pages.get(self.page, [])

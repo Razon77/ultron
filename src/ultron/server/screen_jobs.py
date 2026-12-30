@@ -12,8 +12,9 @@ import threading
 from collections.abc import Callable
 
 STOP_WORDS = re.compile(
-    r"\W*(ultron\W+)?(please )?(stop|cancel|abort|dur|durdur|bırak|iptal|vazgeç)"
-    r"( it| that| now| please)*\W*",
+    r"\W*((hey|ok|okay|tamam|please|lütfen|ultron)\W+)*"
+    r"(stop|cancel|abort|enough|dur|durdur|bırak|iptal( et)?|vazgeç|yeter)"
+    r"(\W+(it|that|now|please|lütfen|artık|ultron))*\W*",
     re.I,
 )
 _STOP = threading.Event()

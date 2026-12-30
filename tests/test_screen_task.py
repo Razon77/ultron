@@ -116,7 +116,10 @@ def test_a_job_goes_step_by_step_until_the_screen_shows_it(app, monkeypatch, mem
     app.add("sound", "Mono audio")
     app.opens = {"Sound": "sound"}
     asked = app.answers(
-        monkeypatch, "DO: click 2 | Sound", "DO: done | Sound settings are open."
+        monkeypatch,
+        "DO: click 2 | Sound",
+        "DO: done | Sound settings are open.",
+        "YES",
     )
     assert app.job("open the sound settings") == (True, "Sound settings are open.")
     assert app.did == ["click Sound"]
@@ -132,8 +135,12 @@ def test_what_was_typed_is_not_remembered(memory):
     past = ["typed “my diary” into “Name” + Enter -> now there: x", "clicked “Y”"]
     screen_task._remember("app", "goal", past)
     screen_task._remember("app", "bad", ["click “Z”: not done, it costs money"])
-    assert "diary" not in memory.read_text(encoding="utf-8")
     assert screen_task._hints("app") == "- goal: typed into “Name” + Enter; clicked “Y”"
+    past = ["typed “buy milk” into “Text” -> now there: buy milk", "clicked “Milk”"]
+    goal = "note milk, and tell “Zoe” 'see you' (the user's own words: note the milk)"
+    screen_task._remember("app", goal, past)
+    kept = memory.read_text(encoding="utf-8").casefold()
+    assert not any(w in kept for w in ("diary", "milk", "zoe", "see you", "own words"))
     for n in range(9):
         screen_task._remember("app", f"goal {n}", ["clicked “Y”"])
     assert len(screen_task._memory()["app"]) == screen_task._JOBS
@@ -141,7 +148,13 @@ def test_what_was_typed_is_not_remembered(memory):
 
 @pytest.mark.parametrize(
     "name",
-    ["Buy now", "Rent HD $3.99", "Satın al", "₺49", "9.99 EUR", "Start free trial"]
+    ["Buy now", "Öde", "Şimdi öde", "Şimdi al", "Hemen al", "Donate", "Bağış"]
+    + ["Place bid", "Book now", "Start membership", "Get Premium", "Silin"]
+    + ["Move to Bin", "Don't save", "Don’t save", "Kaydetme", "Discard changes"]
+    + ["Overwrite", "Close account", "Forward", "Forward message", "İlet", "Call"]
+    + ["Call Jo", "Video call", "Görüntülü ara", "Sign in", "Log in", "Login"]
+    + ["Oturum aç", "Giriş yap", "Continue with Google", "Reddet ve sil"]
+    + ["Buy now", "Rent HD $3.99", "Satın al", "₺49", "9.99 EUR", "Start free trial"]
     + [
         "Join Prime",
         "More ways to watch",
@@ -161,9 +174,42 @@ def test_what_costs_deletes_or_sends_is_never_pressed(app, monkeypatch, name):
     assert app.did == [] and "not done" in asked[1]
 
 
-@pytest.mark.parametrize("name", ["Play", "Oynat", "Continue", "Current", "Country"])
+@pytest.mark.parametrize(
+    "name",
+    ["Play", "Oynat", "Continue", "Current", "Country", "Fast forward"]
+    + ["Forward 10 seconds", "Call of Duty", "Silver", "Bilet", "Kaydet", "Araba"],
+)
 def test_ordinary_names_are_free(name):
     assert screen_safety.refuse(name) == ""
+
+
+@pytest.mark.parametrize("name", ["Yes", "OK", "Evet", "Tamam", "Yes, do it"])
+def test_a_bare_yes_is_judged_by_what_the_window_says(app, name):
+    def tap(*texts):
+        app.shows = {"home": list(texts)}
+        app.did.clear()
+        return screen_task._act(1, "click", 1, name, app.items())
+
+    app.add("home", name, "Cancel")
+    assert "nothing here says" in tap()
+    for grave in (
+        "Do you want to delete this file?",
+        "Bu dosya silinsin mi?",
+        "This can't be undone, go on?",
+        "You will be charged today",
+        "Mesaj gönderilecek, emin misiniz?",
+    ):
+        assert "only the user" in tap(grave) and app.did == []
+    assert "clicked" in tap("The sound was changed to stereo.")
+    app.add("home", "Delete")
+    assert "not done" in tap("The sound was changed to stereo.")
+
+
+def test_ara_is_search_or_a_call_by_the_program(app, monkeypatch):
+    app.add("home", "Ara")
+    assert "clicked" in screen_task._act(1, "click", 1, "Ara", app.items())
+    monkeypatch.setattr(screen_safety, "process", lambda h: "whatsapp")
+    assert "a call" in screen_task._act(1, "click", 1, "Ara", app.items())
 
 
 def test_what_lies_under_the_pointer_is_judged_too(app, monkeypatch):
@@ -188,6 +234,16 @@ def test_closed_windows_are_left_alone(app, monkeypatch):
         ("chrome", False, False),
         ("powershell", False, True),
         ("explorer", False, True),
+        ("wsl", False, True),
+        ("bash", False, True),
+        ("alacritty", False, True),
+        ("wezterm-gui", False, True),
+        ("putty", False, True),
+        ("code", False, True),
+        ("protonpass", False, True),
+        ("proton pass", False, True),
+        ("nordpass", False, True),
+        ("enpass", False, True),
         ("", False, True),
         ("chrome", True, True),
     ],
@@ -226,9 +282,55 @@ def test_nothing_is_typed_without_a_box_or_beside_a_password(app):
 
 def test_enter_is_not_pressed_where_it_could_send(app, monkeypatch):
     app.focused = ("Message", "Edit")
-    monkeypatch.setattr(screen_task, "_enter_sends", lambda h: "the “Send” button")
     did = screen_task._act(1, "search", 0, "hello", [])
-    assert "Enter not pressed" in did and app.did == ["ctrl+a", "type hello"]
+    assert "Enter not pressed" in did and app.did == ["type hello"]
+
+
+@pytest.mark.parametrize(
+    "name, fine",
+    [
+        ("Search for titles", True),
+        ("Address and search bar", True),
+        ("Web address", True),
+        ("Adres çubuğu", True),
+        ("Film ara", True),
+        ("Email address", False),
+        ("E-posta adresi", False),
+        ("Teslimat adresi", False),
+        ("Delivery address", False),
+        ("Address", False),
+        ("Search or send a message", False),
+        ("Find and replace", False),
+        ("Name", False),
+        ("", False),
+    ],
+)
+@pytest.mark.parametrize("cls", ["App", "Chrome_WidgetWin_1"])
+def test_enter_only_in_a_search_or_address_box(app, name, fine, cls):
+    app.win.ClassName = cls
+    app.focused = (name, "Edit")
+    said = screen_task._act(1, "key", 0, "enter", [])
+    assert (app.did == ["enter"]) is fine and ("not done" in said) is not fine
+
+
+def test_enter_outside_a_box_needs_a_window_without_one(app):
+    app.add("home", "Five", "Clear", "Equals")  # a calculator
+    assert screen_task._act(1, "key", 0, "enter", []) == "pressed enter"
+    app.add("home", "Delete")  # a dialog: Enter presses its button
+    assert "not done" in screen_task._act(1, "key", 0, "enter", [])
+    app.pages["home"].clear()
+    app.add("home", "Message", kind="Edit")
+    assert "could send" in screen_task._act(1, "key", 0, "enter", [])
+    assert app.did == ["enter"]
+
+
+@pytest.mark.parametrize("held", ["Jo", None])
+def test_a_box_that_holds_text_or_cannot_be_read_is_left(app, held):
+    app.focused, app.held = ("Name", "Edit"), {"Name": held}
+    assert "not done" in screen_task._act(1, "type", 0, "Al", []) and app.did == []
+    app.focused, app.held = ("Search", "Edit"), {"Search": held}
+    screen_task._act(1, "type", 0, "Al", [])
+    assert app.did == ["ctrl+a", "type Al"]
 
 
 def test_a_note_is_added_to_not_overwritten(app):
@@ -244,10 +346,10 @@ def test_other_keys_are_not_allowed(app, combo):
 
 
 def test_enter_on_a_button_is_a_click_on_it(app, monkeypatch):
-    focused = NS(Name="Delete all")
-    monkeypatch.setattr("uiautomation.GetFocusedControl", lambda: focused)
+    app.focused = ("Delete all", "Button")
     assert "not done" in screen_task._act(1, "key", 0, "enter", [])
-    focused.Name = "Play"
+    assert "not done" in screen_task._act(1, "key", 0, "space", [])
+    app.focused = ("Play", "Button")
     assert screen_task._act(1, "key", 0, "enter", []) == "pressed enter"
     assert app.did == ["enter"]
 
@@ -257,7 +359,7 @@ def test_the_box_with_the_keyboard(monkeypatch):
     monkeypatch.setattr(d, "_front", lambda: 1)
     monkeypatch.setattr("uiautomation.GetFocusedControl", lambda: box)
     assert screen_task._box(1) == ("Search", "Edit")
-    for name in ("PIN", "Card number", "Payment"):
+    for name in ("PIN", "Card number", "Payment", "Verification code", "IBAN"):
         box.Name = name
         assert screen_task._box(1) is None
     box.Name, box.IsPassword = "Search", True
@@ -321,6 +423,39 @@ def test_a_number_that_is_not_on_the_screen_is_not_believed(app, monkeypatch):
     assert "1000 is nowhere on the screen" in asked[1]
 
 
+def test_a_number_in_a_browser_page_is_looked_for_too(app, monkeypatch):
+    app.win.ClassName = "Chrome_WidgetWin_1"
+    app.add("home", "Convert")
+    monkeypatch.setattr(screen_task, "_written", lambda h: [])
+    monkeypatch.setattr(screen_task, "_all_text", lambda h: ["That is 1.250 euros"])
+    app.answers(monkeypatch, "DO: done | 999 euros", "DO: done | 1250 euros")
+    assert app.job("how much is it") == (True, "1250 euros")
+
+
+def test_a_claim_without_a_new_number_gets_a_second_look(app, monkeypatch):
+    app.add("home", "Mono audio")
+    asked = app.answers(
+        monkeypatch,
+        "DO: done | Volume is 40",
+        "NO | it shows no volume",
+        "DO: done | Volume is 40",
+        "",  # no answer is no yes
+        "DO: done | Volume is 40",
+        "YES",
+    )
+    assert app.job("volume to 40") == (True, "Volume is 40")
+    assert "it shows no volume" in asked[2] and "doesn't show it" in asked[4]
+
+
+def test_nothing_private_in_the_log(app, monkeypatch, caplog):
+    app.focused = ("Name", "Edit")
+    app.add("home", "Name", kind="Edit")
+    app.answers(monkeypatch, "DO: type 0 | Zeynep", "DO: fail | no")
+    with caplog.at_level("INFO"):
+        app.job("fill in Zeynep")
+    assert "typed into" in caplog.text and "Zeynep" not in caplog.text
+
+
 def test_done_needs_the_effect_and_the_right_title(app, monkeypatch):
     app.add("home", "Play")
     effect = [False, False, True, True, True, True]
@@ -373,7 +508,7 @@ def test_the_tool_opens_the_app_and_answers_the_user_itself(app, monkeypatch):
     app.add("home", "Sound")
     app.add("sound", "Mono audio")
     app.opens = {"Sound": "sound"}
-    app.answers(monkeypatch, "DO: click 1", "DO: done | It is open.")
+    app.answers(monkeypatch, "DO: click 1", "DO: done | It is open.", "YES")
     args = {"app": "Settings", "goal": "open sound"}
     assert screen_task.run("screen_task", args, "") == {"final": "It is open."}
     assert opened == ["Settings"] and "systemsettings" in screen_task._memory()
@@ -458,7 +593,11 @@ def test_an_error_frees_the_mouse(esc):
     assert screen_jobs.run(lambda: "ok") == "ok"
 
 
-@pytest.mark.parametrize("said", ["stop", "Ultron, stop!", "please cancel that", "dur"])
+@pytest.mark.parametrize(
+    "said",
+    ["stop", "Ultron, stop!", "please cancel that", "dur", "hey ultron stop"]
+    + ["okay stop", "Tamam, dur.", "yeter", "iptal et", "enough"],
+)
 def test_words_that_stop(said):
     assert screen_jobs.STOP_WORDS.fullmatch(said)
     assert not screen_jobs.STOP_WORDS.fullmatch(f"{said} the music at ten")
