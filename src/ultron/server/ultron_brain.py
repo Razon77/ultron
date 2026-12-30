@@ -775,10 +775,15 @@ def _modules() -> tuple[Any, ...]:
         self_dev,
     ]
     if desktop_control_enabled():
-        from ultron.server import desktop_control, film_apps, screen_task
+        from ultron.server import (
+            desktop_control,
+            film_apps,
+            learned_jobs,
+            screen_task,
+        )
 
         modules.insert(2, desktop_control)
-        modules += [screen_task, film_apps]
+        modules += [screen_task, film_apps, learned_jobs]
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
