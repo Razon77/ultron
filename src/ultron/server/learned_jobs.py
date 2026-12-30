@@ -114,7 +114,9 @@ def _watch(name: str) -> str:
         return "I'm already watching. Say you are done when you are."
     watch_steps.start()
     _showing["name"] = name
-    return "I'm watching. Do it now and say done at the end. I never read passwords."
+    return (
+        "I'm watching. Do it now and say done at the end. I leave out password boxes."
+    )
 
 
 def _finish(name: str) -> str:
@@ -127,8 +129,13 @@ def _finish(name: str) -> str:
         return "I didn't see any step, so I learned nothing."
     if why := next((w for s in steps if (w := _cannot(s["step"]))), ""):
         return f"I watched, but I can't repeat this one: {why}. I kept nothing."
-    _save({**_jobs(), name: steps})
-    return f"Learned “{name}”: {len(steps)} steps. Ask for it by its name."
+    jobs, wanted, n = _jobs(), name, 1
+    while name.casefold() in (known.casefold() for known in jobs):
+        n += 1
+        name = f"{wanted} {n}"
+    _save({**jobs, name: steps})
+    kept = f" I already knew a “{wanted}” and kept that one too." if n > 1 else ""
+    return f"Learned “{name}”: {len(steps)} steps. Ask for it by its name.{kept}"
 
 
 # The sentences of watch_steps, back to what is to be done.
@@ -139,8 +146,8 @@ _DONE = (
     (re.compile(r"typed “(.*)” into “(.+)”$"), "type"),
     (re.compile(r"pressed (\S+)$"), "key"),
 )
-# On top of screen_safety.KEYS: no cutting, closing or printing.
-_SHORTCUTS = re.compile(r"ctrl\+[acfnostvz]$")
+# On top of screen_safety.KEYS. No Ctrl+A: what comes next would replace all text.
+_SHORTCUTS = re.compile(r"ctrl\+[cfnostvz]$")
 
 
 def _parsed(step: str) -> tuple[str, str, str]:

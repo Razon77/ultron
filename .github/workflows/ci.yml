@@ -165,7 +165,7 @@ jobs:
       - name: Verify jobs on the screen
         shell: bash
         run: |
-          uv run --extra dev --extra server --extra ultron-desktop pytest tests/test_screen_task.py tests/test_film_apps.py -q -m "not live and not cloud"
+          uv run --extra dev --extra server --extra ultron-desktop pytest tests/test_screen_task.py tests/test_film_apps.py tests/test_learned_jobs.py tests/test_watch_steps.py -q -m "not live and not cloud"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

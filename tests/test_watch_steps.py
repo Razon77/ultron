@@ -134,6 +134,33 @@ def test_password_is_never_stored():
     assert "hunter2" not in repr(vars(s))
 
 
+def test_long_text_is_not_cut_short():
+    s = ws.Steps()
+    for id, text in ((1, "x" * 200), (2, "x" * 201)):
+        s.focus(1, box(id=id))
+        s.focus(2, box(text, id=id))
+        s.focus(3, None)
+    assert said(s)[0] == f"typed “{'x' * 200}” into “Search”"
+    assert said(s)[1] == "typed more than 200 letters into “Search”"
+    book = box("x" * ws._READ, id=3, kind="Document")  # changed further down, maybe
+    s.focus(1, book)
+    s.focus(2, book)
+    s.focus(3, None)
+    assert "too long a text to follow" in said(s)[2]
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["Verification code", "One-time code", "Security code", "Doğrulama kodu"]
+    + ["Güvenlik kodu", "Credit card", "Kart no", "IBAN", "SSN", "TC Kimlik No"]
+    + ["API key", "Recovery phrase", "TC", "PIN", "Şifre", "ŞİFRE", "Password"],
+)
+def test_labels_that_are_secret(label):
+    assert ws.safety.SECRET.search(label.replace("İ", "i"))
+    for free in ("Name", "Search", "Postcode", "Shopping", "Etc", "Kartal", "Tcl"):
+        assert not ws.safety.SECRET.search(free)
+
+
 @pytest.fixture
 def watcher(monkeypatch):
     import uiautomation as auto

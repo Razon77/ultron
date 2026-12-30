@@ -72,6 +72,22 @@ def test_shown_once_then_known(seen):
     assert "forgot" in call("forget", "Shopping") and "nothing yet" in call("list")
 
 
+def test_a_name_that_is_taken_does_not_replace_the_old_job(seen):
+    for _ in range(3):
+        call("watch", "Shopping")
+        said = call("finish")
+        seen.append(step("pressed enter"))
+    assert "“Shopping 3”" in said and "kept that one too" in said
+    assert [len(s) for s in learned_jobs._jobs().values()] == [3, 4, 5]
+
+
+def test_a_filled_box_is_handed_over_not_overwritten(note, monkeypatch):
+    note.held = {"Text": "eggs"}
+    note.answers(monkeypatch)
+    assert call("do", "shopping") == "Ok." and "already holds text" in note.handed[0]
+    assert note.did == ["click New", "click Text"]
+
+
 def test_cancel_and_an_empty_showing_keep_nothing(seen):
     call("watch", "shopping")
     assert "kept nothing" in call("cancel")
@@ -88,7 +104,9 @@ def test_cancel_and_an_empty_showing_keep_nothing(seen):
         "clicked “(no name)” [Pane]",
         "typed a password into “Key” (left out)",
         "dragged “A” onto “B”",
+        "typed more than 200 letters into “Text”",
         "pressed delete",
+        "pressed ctrl+a",
         "pressed ctrl+w",
     ],
 )
@@ -101,7 +119,7 @@ def test_what_it_may_not_or_cannot_repeat_is_not_learned(seen, text):
 def test_the_same_again_without_asking_an_ai(note, monkeypatch):
     note.answers(monkeypatch)
     assert call("do", "Shopping") == "Did all 3 steps of “shopping”. It shows: saved"
-    assert note.did == ["click New", "click Text", "ctrl+a", "type milk", "ctrl+s"]
+    assert note.did == ["click New", "click Text", "type milk", "ctrl+s"]
 
 
 def test_another_text_this_time(note, monkeypatch):

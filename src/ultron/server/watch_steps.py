@@ -2,29 +2,29 @@
 
 "Show me once and I learn it": what was clicked (by name), what ended up in which box
 and a few named keys. Nothing hooks the keyboard, and a letter is only looked at while
-Ctrl is held: typed text is the value of the box when it is left. Passwords are never
-read, and the windows screen_safety closes are not watched at all.
+Ctrl is held: typed text is the value of the box when it is left. Passwords and boxes
+labelled as codes or card numbers are never read, and the windows screen_safety closes
+are not watched at all.
 """
 
 from __future__ import annotations
 
 import ctypes
 import logging
-import re
 import threading
 import time
 from ctypes import wintypes
 from typing import Any
 
 from ultron.server import screen_safety as safety
-from ultron.server import screen_text
 
 logger = logging.getLogger(__name__)
 
 MAX_SECONDS = 600
 _TICK, _STILL, _REREAD, _FOCUS = 0.01, 0.06, 0.5, 0.25
 _NONAME = "(no name)"
-_SECRET = re.compile(r"passw|card n|kart n|\botp\b|security code", re.I)
+LONGEST = 200  # letters typed into one box that can be learned
+_READ = 20000  # letters read of a document; a change behind them would be missed
 _BUTTONS = {"left": 0x01, "right": 0x02}
 _KEYS = {"enter": 0x0D, "esc": 0x1B, "delete": 0x2E, "f2": 0x71, "f5": 0x74}
 # Read only while ctrl is held.
@@ -160,10 +160,16 @@ class Steps:
                 self._add(box, f"typed a password into {into} (left out)", box["t"])
             return
         new = box["text"]
-        if new != box["start"]:
-            long = box["kind"] == "Document" or len(new) > 200
+        if len(new) >= _READ and box["seen"] > 1:  # what follows can't be seen
+            self._add(box, f"were in {into}, too long a text to follow", box["t"])
+        elif new != box["start"]:
+            long = box["kind"] == "Document" or len(new) > LONGEST
             said = _added(box["start"], new) if long else new
-            if said := said.strip()[:200]:
+            said = said.strip()
+            if len(said) > LONGEST:
+                note = f"typed more than {LONGEST} letters into {into}"
+                self._add(box, note, box["t"])
+            elif said:
                 self._add(box, f"typed “{said}” into {into}", box["t"])
             elif not new:
                 self._add(box, f"emptied {into}", box["t"])
@@ -254,9 +260,7 @@ class _Watcher:
             return None
         kind, secret = c.ControlTypeName.removesuffix("Control"), bool(c.IsPassword)
         text, name = "", _short(c.Name, 70)
-        secret = secret or bool(
-            _SECRET.search(name) or screen_text._SECRET.search(name)
-        )
+        secret = secret or bool(safety.SECRET.search(name.replace("İ", "i")))
         if not secret:
             if value := c.GetPattern(auto.PatternId.ValuePattern):
                 if value.IsReadOnly:
@@ -265,7 +269,7 @@ class _Watcher:
             elif kind in ("Edit", "ComboBox", "Document"):
                 if (body := c.GetPattern(auto.PatternId.TextPattern)) is None:
                     return None
-                text = body.DocumentRange.GetText(4000) or ""
+                text = body.DocumentRange.GetText(_READ) or ""
             else:
                 return None
         who = tuple(c.GetRuntimeId())
