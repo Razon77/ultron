@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cameraCommand, askedLook, isBlack, lookCommand, shownLook, withImage } from './phone';
+import { cameraCommand, askedLook, isBlack, localModel, lookCommand, shownLook, withImage } from './phone';
 
 describe('cameraCommand', () => {
   it.each([
@@ -24,6 +24,13 @@ describe('cameraCommand', () => {
 });
 
 describe('lookCommand', () => {
+  it.each(['I need a human version of this email', 'rewrite this paragraph as a human version'])('leaves %s to the AI', (said) => {
+    expect(lookCommand(said)).toBeNull();
+  });
+  it('still hears human version as a look', () => {
+    expect(lookCommand('switch to the human version')).toBe('humanoid');
+  });
+
   it.each([
     ['Switch to humanoid.', 'humanoid'],
     ['Ultron, can you switch to your humanoid form?', 'humanoid'],
@@ -184,5 +191,18 @@ describe('on each device', () => {
     expect(await p.checkLink()).toBe(true);
     expect(p.hub()).toBe(PC);
     expect(asked.mock.calls[0][0]).toBe(`${PC}/v1/ultron/phone`);
+  });
+});
+
+describe('localModel', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it.each([
+    ['the one set on the PC', () => Response.json({ local_model: 'qwen3.5:4b-cpu' }), 'qwen3.5:4b-cpu'],
+    ['the default from an older server', () => Response.json({}), 'default'],
+    ['the default when refused', () => Response.json({ local_model: 'x' }, { status: 403 }), 'default'],
+    ['the default when the PC is off', () => Promise.reject(new TypeError('offline')), 'default'],
+  ])('is %s', async (_name, answer, want) => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer()));
+    expect(await localModel('default')).toBe(want);
   });
 });
