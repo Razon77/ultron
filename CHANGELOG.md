@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Choose the basics on the first start.** The setup tour now begins with your language,
+color and name, then the voice (with a button to try it), speech recognition, brain and
+reply length. To see it again: Settings, then **Replay the setup tour**.
+
 **Ultron on an iPhone, or any phone's browser.** The PC now serves a web app for the
 phone: talk, type and show it your camera, and the PC answers. In Settings, **Phone**,
 press **Pair my phone** and open the web app's code with the phone's camera. Only the

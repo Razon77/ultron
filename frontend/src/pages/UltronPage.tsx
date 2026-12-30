@@ -20,6 +20,7 @@ import { setUiLang, tr, uiLang, uiLocale } from '../lib/tr';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
+import { languagePatch } from '../components/UltronSetup';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { PhoneHud, PilotAbout, PilotButton, useBack, type PilotCard, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
@@ -1437,13 +1438,14 @@ export function UltronPage() {
     [go, keepChats, orbBeat, playBrowser, playKokoro, relink, resume, say],
   );
 
-  /** Speak a server event (fired reminder, morning brief) without asking the model. */
+  /** Speak a server event (fired reminder, morning brief) without asking the model.
+   *  sample: the setup trying a voice, which is no part of the conversation. */
   const announce = useCallback(
-    async (text: string) => {
+    async (text: string, sample = false) => {
       const runId = ++runIdRef.current;
       const s = settingsRef.current;
       const shown = cleanForSpeech(text, s.creator);
-      say({ role: 'ultron', text: shown });
+      if (!sample) say({ role: 'ultron', text: shown });
       spokenRef.current = shown;
       go('speaking');
       for (const part of shown.match(/[^.!?…।؟۔。！？]+[.!?…।؟۔。！？]*\s*/g) || [shown]) {
@@ -1740,6 +1742,13 @@ export function UltronPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen, support]);
 
+  /** The setup's voice sample; again, or with another voice, it starts over. */
+  const hush = useCallback(() => bargeRef.current(), []);
+  const tryVoice = () => {
+    interrupt();
+    void announce(tr('Hello, I am Ultron. This is how I sound.'), true);
+  };
+
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
   useEffect(() => {
@@ -2005,7 +2014,7 @@ export function UltronPage() {
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
         <div className="jv-brand">U·L·T·R·O·N</div>
-        <div className="jv-sub">Open Ultron · by Nitish</div>
+        <div className="jv-sub">{tr('Open Ultron · by Nitish')}</div>
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
@@ -2086,11 +2095,11 @@ export function UltronPage() {
             Open Ultron · {REPO}
           </a>
           {brain && (
-            <div className="jv-deps" aria-label="Connections" title={healthTitle(brain)}>
-              <span className={brain.ok ? 'ok' : 'bad'}>Brain: {brainName(brain)}</span>
-              <span className={brain.omniroute.status === 'down' ? 'off' : 'ok'}>OmniRoute: {brain.omniroute.text}</span>
-              <span className={brain.mode === 'none' ? 'bad' : 'ok'}>Mode: {modeName(brain.mode)}</span>
-              <span className={brain.mic.status === 'problem' ? 'bad' : brain.mic.status === 'unknown' ? 'off' : 'ok'}>Mic: {micName(brain.mic.status)}</span>
+            <div className="jv-deps" aria-label={tr('Connections')} title={healthTitle(brain)}>
+              <span className={brain.ok ? 'ok' : 'bad'}>{tr('Brain')}: {brainName(brain)}</span>
+              <span className={brain.omniroute.status === 'down' ? 'off' : 'ok'}>OmniRoute: {tr(brain.omniroute.text)}</span>
+              <span className={brain.mode === 'none' ? 'bad' : 'ok'}>{tr('Mode')}: {modeName(brain.mode)}</span>
+              <span className={brain.mic.status === 'problem' ? 'bad' : brain.mic.status === 'unknown' ? 'off' : 'ok'}>{tr('Mic')}: {micName(brain.mic.status)}</span>
             </div>
           )}
         </div>
@@ -2147,7 +2156,7 @@ export function UltronPage() {
 
       {isDown(dead) && (
         <div className="jv-dead" role="alert">
-          <b>{BANNER.title}</b> {BANNER.hint} <code>{BANNER.command}</code>
+          <b>{tr(BANNER.title)}</b> {tr(BANNER.hint)} <code>{BANNER.command}</code>
         </div>
       )}
 
@@ -2163,7 +2172,7 @@ export function UltronPage() {
           <p className="sr-only" aria-live="polite">
             {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
           </p>
-          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
+          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label={tr('Transcript messages')}>
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
@@ -2454,7 +2463,14 @@ export function UltronPage() {
         </div>
       )}
 
-      {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
+      {tour !== null && (
+        <UltronTour
+          key={tour}
+          start={tour}
+          onClose={closeTour}
+          setup={{ settings, update, accents: ACCENTS, browserVoice: HAS_BROWSER_VOICE, onTryVoice: tryVoice, onQuiet: hush }}
+        />
+      )}
       {pilotCard && (
         <SupportBill
           title="Pilot is a premium feature. You get it free."
@@ -2594,11 +2610,11 @@ export function UltronPage() {
             <label>
               <span>{tr('Language you speak')}</span>
               <Tip text={tr('The language you speak to Ultron in. Hindi makes Ultron reply in Hindi.')}>
-                <select value={settings.lang} onChange={(e) => update({ lang: e.target.value })}>
+                <select value={settings.lang} onChange={(e) => update(languagePatch(e.target.value, settings))}>
                   <option value="en-IN">English (India)</option>
                   <option value="en-GB">English (UK)</option>
                   <option value="en-US">English (US)</option>
-                  <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
+                  <option value="hi-IN">हिन्दी (Hindi)</option>
                   {LANGUAGES.map((l) => (
                     <option key={l.tag} value={l.tag}>
                       {l.native} ({l.name})
@@ -2663,7 +2679,7 @@ export function UltronPage() {
 
             <label>
               {tr('Ultron calls you')}
-              <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
+              <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder={tr('Your name')} />
             </label>
 
             <label>
@@ -2759,14 +2775,14 @@ export function UltronPage() {
               )}
               {pairing?.address && (
                 <details className="jv-hint jv-pair">
-                  <summary>iPhone, or no app: use the web app</summary>
-                  Scan this with the phone’s camera, or open the link on it. Tailscale must be on.
+                  <summary>{tr('iPhone, or no app: use the web app')}</summary>
+                  {tr('Scan this with the phone’s camera, or open the link on it. Tailscale must be on.')}
                   <br />
                   <LinkQr address={pairing.address} pairKey={pairing.key} web />
                   <br />
                   <code>{setupLink(pairing.address, pairing.key)}</code>
                   <br />
-                  Then add the page to the Home Screen. An iPhone asks for the pairing key once more there. The web app gets no AI keys.
+                  {tr('Then add the page to the Home Screen. An iPhone asks for the pairing key once more there. The web app gets no AI keys.')}
                 </details>
               )}
               <button
@@ -2809,14 +2825,14 @@ export function UltronPage() {
               )}
             </fieldset>
             <fieldset>
-              <legend>Credits</legend>
+              <legend>{tr('Credits')}</legend>
               <p className="jv-hint">
-                Made by Nitish: <Instagram />
+                {tr('Made by Nitish:')} <Instagram />
               </p>
               <p className="jv-hint">
-                Built on OpenJarvis and other open projects:{' '}
+                {tr('Built on OpenJarvis and other open projects:')}{' '}
                 <a href={`https://${REPO}#credits-openjarvis`} target="_blank" rel="noopener noreferrer">
-                  see them all
+                  {tr('see them all')}
                 </a>
               </p>
             </fieldset>
@@ -2851,7 +2867,7 @@ const Instagram = ({ className }: { className?: string }) => (
       void openKeyPage('instagram').catch(() => undefined);
     }}
   >
-    @{INSTAGRAM} on Instagram
+    {tr('@{name} on Instagram', { name: INSTAGRAM })}
   </a>
 );
 
@@ -2859,33 +2875,33 @@ const Instagram = ({ className }: { className?: string }) => (
 /** What the brain is, said the way the user configured it: a model name when the PC
  * answers, the provider when the cloud does, and nothing at all when neither does. */
 function brainName(h: { mode: string; provider: string | null; local_model: string | null }): string {
-  if (h.mode === 'none') return 'none';
-  const local = h.local_model ?? 'local model';
-  return h.mode === 'local' ? local : h.mode === 'hybrid' ? `${h.provider ?? 'Cloud'} + ${local}` : (h.provider ?? 'Cloud');
+  if (h.mode === 'none') return tr('none');
+  const local = h.local_model ?? tr('the local model');
+  return h.mode === 'local' ? local : h.mode === 'hybrid' ? `${h.provider ?? tr('Cloud')} + ${local}` : (h.provider ?? tr('Cloud'));
 }
 
 /** The chip and the status line share these two words for the mode. */
 function modeName(mode: string): string {
-  return mode === 'local' ? 'local only' : mode === 'none' ? 'no brain' : mode;
+  return mode === 'local' ? tr('local only') : mode === 'none' ? tr('no brain') : tr(mode);
 }
 
 function micName(status: string): string {
-  return status === 'ok' ? 'ok' : status === 'problem' ? 'problem' : 'not reporting';
+  return status === 'ok' ? tr('ok') : status === 'problem' ? tr('problem') : tr('not reporting');
 }
 
 /** The long version of the status line, for the tooltip: what to do about each part. */
 function healthTitle(h: { mode: string; omniroute: { status: string }; ollama: { status: string }; mic: { status: string } }): string {
   const parts = [
     h.mode === 'local'
-      ? 'Local only: answers come from this PC right now.'
+      ? tr('Local only: answers come from this PC right now.')
       : h.mode === 'none'
-        ? 'No brain: start Ollama with a model pulled, or add a free AI key.'
-        : `Mode: ${modeName(h.mode)}.`,
+        ? tr('No brain: start Ollama with a model pulled, or add a free AI key.')
+        : `${tr('Mode')}: ${modeName(h.mode)}.`,
   ];
-  if (h.ollama.status === 'down') parts.push('Ollama is not running: the offline model cannot answer.');
-  if (h.ollama.status === 'empty') parts.push('Ollama is running but has no models: run ollama pull.');
-  if (h.omniroute.status === 'down') parts.push('OmniRoute is not answering: the cloud cannot answer through it.');
-  if (h.mic.status === 'problem') parts.push('The microphone reported a problem: see desktop.log.');
+  if (h.ollama.status === 'down') parts.push(tr('Ollama is not running: the offline model cannot answer.'));
+  if (h.ollama.status === 'empty') parts.push(tr('Ollama is running but has no models: run ollama pull.'));
+  if (h.omniroute.status === 'down') parts.push(tr('OmniRoute is not answering: the cloud cannot answer through it.'));
+  if (h.mic.status === 'problem') parts.push(tr('The microphone reported a problem: see desktop.log.'));
   return parts.join(' ');
 }
 
@@ -3197,10 +3213,10 @@ const CSS = `
 .jv-actions time{font-size:12px}
 .jv-actions code{font:12px/1.4 "Cascadia Mono",Consolas,monospace;color:var(--text,#cfe)}
 .jv-drawer h2{margin:0;font:600 13px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.3em;text-transform:uppercase;color:var(--acc)}
-.jv-drawer label,.jv-drawer fieldset{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;font-size:14px;color:var(--muted)}
-.jv-drawer legend{margin-bottom:8px}
+.jv-drawer label,.jv-drawer fieldset,.jv-setup label,.jv-setup fieldset{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;font-size:14px;color:var(--muted)}
+.jv-drawer legend,.jv-setup legend{margin-bottom:8px}
 .jv-drawer output{float:right;color:var(--text)}
-.jv-drawer select,.jv-drawer label>input:not([type]){height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font-size:15px}
+.jv-drawer select,.jv-drawer label>input:not([type]),.jv-setup select,.jv-setup input{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font-size:15px}
 .jv-drawer input[type=range]{accent-color:var(--acc);height:28px}
 .jv-check{flex-direction:row!important;align-items:center;gap:12px!important;min-height:44px;color:var(--text)!important}
 .jv-check input{width:20px;height:20px;accent-color:var(--acc)}
@@ -3216,6 +3232,9 @@ const CSS = `
 .jv-tour ul{padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .jv-tour b{color:var(--text)}
 .jv-tour kbd{padding:1px 6px;border:1px solid var(--line);border-radius:4px;font:12px "Cascadia Mono",Consolas,monospace}
+.jv-setup{display:flex;flex-direction:column;gap:14px}
+.jv-setup select{width:100%}
+.jv-setup .jv-swatches{flex-wrap:wrap}
 .jv-tour-dots{display:flex;gap:6px}
 .jv-tour-dots span{width:24px;height:4px;border-radius:2px;background:var(--line)}
 .jv-tour-dots .done{background:color-mix(in srgb,var(--acc) 50%,transparent)}

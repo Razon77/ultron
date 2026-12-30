@@ -17,6 +17,9 @@
     "mute": "silencio"
   },
   "sentences": {
+    "Ultron, what's the weather like today?": "Ultron, ¿cómo está el clima hoy?",
+    "Ultron, open my email and read the latest message.": "Ultron, abre mi correo y lee el último mensaje.",
+    "Ultron, set a timer for ten minutes and remind me to stretch.": "Ultron, pon un temporizador de diez minutos y recuérdame estirarme.",
     "I'm about to click “{name}” in {window} (it reads “{written}”). That may delete, send, buy, install or change something. Say yes to click it, or cancel.": "Voy a hacer clic en “{name}” en {window} (ahí dice “{written}”). Eso puede borrar, enviar, comprar, instalar o cambiar algo. Di sí para hacer clic, o cancela.",
     "I'm about to click “{name}” in the Ultron browser. That may buy, send, submit or change something. Say yes to click it, or cancel.": "Voy a hacer clic en “{name}” en el navegador de Ultron. Eso puede comprar, enviar o cambiar algo. Di sí para hacer clic, o cancela.",
     "I'm about to click “{name}” in {window}. That may delete, send, buy, install or change something. Say yes to click it, or cancel.": "Voy a hacer clic en “{name}” en {window}. Eso puede borrar, enviar, comprar, instalar o cambiar algo. Di sí para hacer clic, o cancela.",

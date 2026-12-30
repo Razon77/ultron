@@ -3303,12 +3303,15 @@ def ultron_selfdev(request: Request) -> dict[str, Any]:
 
 
 @ultron_router.get("/v1/ultron/voice")
-def ultron_voice(request: Request) -> dict[str, Any]:
-    """Voice ID state for the setup screen: learned yet, and the lines to read."""
+def ultron_voice(request: Request, lang: str = "") -> dict[str, Any]:
+    """Voice ID state for the setup screen: learned yet, and the lines to read in the
+    window's language (the voiceprint doesn't depend on the words)."""
     _check(request)
     from ultron import voice_id
+    from ultron.languages import ui
 
-    return {"enrolled": voice_id.PRINT.exists(), "lines": voice_id.LINES}
+    lines = [ui.say(line, lang) for line in voice_id.LINES]
+    return {"enrolled": voice_id.PRINT.exists(), "lines": lines}
 
 
 @ultron_router.post("/v1/ultron/voice")
