@@ -222,3 +222,52 @@ def test_secret_fields_are_never_typed_into(name):
 @_windows
 def test_search_boxes(name):
     assert _dc()._is_search(name)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["¿Qué hay en mi pantalla?", "lee la pantalla", "¿qué ves en el monitor?"]
+    + ["¿qué dice esta ventana?", "mira esto", "¿qué es esto?", "qué es esto"]
+    + ["explícame lo que estoy viendo", "¿qué hay en mi computador?"]
+    + ["resume lo que estoy mirando", "¿qué tengo abierto en mi portátil?"],
+)
+def test_asking_about_the_screen(said):
+    assert assistant_tools._said(said, "screen")
+    assert not assistant_tools._said(said, "clipboard")
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["lee lo que copié", "traduce lo que copie", "¿qué hay en el portapapeles?"]
+    + ["resume el texto que acabo de copiar", "lee lo que he copiado"]
+    + ["corrige el texto copiado", "lee lo que tengo copiado", "lee lo que ya copié"],
+)
+def test_asking_about_the_clipboard(said):
+    assert assistant_tools._said(said, "clipboard")
+    assert not assistant_tools._said(said, "screen")
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["envíalo", "abre el bloc de notas", "¿cómo está el clima hoy?", "pon música"]
+    + [
+        "haz una copia de seguridad",
+        "copia ese archivo a Documentos",
+        "copie el archivo",
+    ]
+    + ["¿qué es la fotosíntesis?", "esto es todo", "mira a ver si llueve mañana"]
+    + ["pega un grito", "¿cuánto cuesta un portátil?", "compra un computador"]
+    + ["quiero que copie el archivo", "busca el contrato en el computador"],
+)
+def test_other_requests_open_neither_the_screen_nor_the_clipboard(said):
+    assert not assistant_tools._said(said, "screen")
+    assert not assistant_tools._said(said, "clipboard")
+
+
+def test_the_screen_and_clipboard_tools_accept_spanish(monkeypatch):
+    monkeypatch.setattr(assistant_tools, "read_screen", lambda *a: "Un correo.")
+    monkeypatch.setattr(assistant_tools, "_clipboard", lambda: "hola")
+    got = assistant_tools.run("read_screen", {}, "¿Qué hay en mi pantalla?")
+    assert got == {"final": "Un correo."}
+    got = assistant_tools.run("read_clipboard", {}, "lee lo que copié")
+    assert got["data"] == "hola"

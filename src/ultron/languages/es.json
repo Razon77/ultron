@@ -14,5 +14,7 @@
   "remember": "(?<!no )(recuerd[ae]|anot[ae]|apunt[ae]|memori[cz][ae]|tom[ae] nota|guard[ae] (esto|eso)|ten(ga)? en cuenta)|acu[eé]rd(ate|ese) (de )?que|no (te |se |se te |se le )?olvid(es|e) (de )?que",
   "forget": "(?<!se me )(?<!se te )(?<!se le )olvid[aá]|olv[ií]d[ae]l[oa]s?|borr[aá]|b[oó]rr[ae]l[oa]s?|elimin[aá]|elim[ií]n[ae]l[oa]s?|(?<!no )(?<!no me )(?<!no lo )(?<!no la )(?<!no los )(?<!no las )(?<!no me lo )(?<!no me la )(?<!no se me )(?<!no se te )(olvide|borre|elimine)|(?<!no )(puedes?|podr[ií]as?) (olvidar|borrar|eliminar)",
   "remind": "recu[eé]rd[ae]me|record[aá]me|acu[eé]rd[ae]me|recordarme|av[ií]s[ae]me|avisarme|despi[eé]rt[ae]me|despertarme|(?<!no )me (recuerdas?|acuerdas|avisas?|despiertas?)|(?<!no )(pon|ponga|ponme|p[oó]ngame|crea|cree|cr[eé][ae]me|programa|programe|activa|active|necesito|quiero) (una? |el |la |otr[oa] )?(alarma|recordatorio)|acu[eé]rd(ate|ese) de(?! que\\b)|no (te |se |se te |se me |se le )?olvid(es|e)(?! (de )?que\\b)|no me dej(es|e) olvidar",
+  "screen": "pantallas?|monitor(es)?|ventanas?|(estoy|estamos) (viendo|mirando)|en mi (pc|compu|computador|computadora|port[aá]til|laptop|ordenador)|(mira|mire|ve|vea|lee|lea) esto|qu[eé] es esto",
+  "clipboard": "portapapeles|copié|copiad[oa]s?|(lo|texto) que (yo )?(ya )?copie|acab[oeé] de copiar",
   "checked_by": "jhalaldev"
 }
