@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DICTIONARIES, setUiLang, tr, uiLang, uiLocale } from './tr';
 import { ignoredNote, isIgnoredNote } from './voiceCheck';
 import page from '../pages/UltronPage.tsx?raw';
+import setup from '../components/UltronSetup.tsx?raw';
 import tour from '../components/UltronTour.tsx?raw';
 import vision from '../components/VisionMode.tsx?raw';
 import handsFree from './handsFree.ts?raw';
 import voice from './voiceCheck.ts?raw';
 
-const SOURCES = [page, tour, vision, handsFree, voice];
+const SOURCES = [page, setup, tour, vision, handsFree, voice];
 const unquote = (s: string) => s.replace(/\\(.)/g, '$1');
 
 /** Every text written as tr('…') or tr("…"). */

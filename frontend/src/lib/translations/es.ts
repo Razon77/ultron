@@ -254,6 +254,13 @@ export const es: Dictionary = {
   // tour
   'Setup: {step}': 'Configuración inicial: {step}',
   'Step {n} of {total}': 'Paso {n} de {total}',
+  'Your choices': 'Tus preferencias',
+  'Voice and brain': 'Voz y cerebro',
+  'Make me yours': 'Hazme a tu manera',
+  'You can change all of this later in Settings.': 'Puedes cambiar todo esto después en Configuración.',
+  'How I sound and listen': 'Cómo sueno y escucho',
+  'Try the voice': 'Probar la voz',
+  'Hello, I am Ultron. This is how I sound.': 'Hola, soy Ultron. Así sueno.',
   'Welcome': 'Bienvenida',
   'Talking': 'Hablar',
   'What I can do': 'Qué puedo hacer',

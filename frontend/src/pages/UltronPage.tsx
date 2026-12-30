@@ -1437,13 +1437,14 @@ export function UltronPage() {
     [go, keepChats, orbBeat, playBrowser, playKokoro, relink, resume, say],
   );
 
-  /** Speak a server event (fired reminder, morning brief) without asking the model. */
+  /** Speak a server event (fired reminder, morning brief) without asking the model.
+   *  sample: the setup trying a voice, which is no part of the conversation. */
   const announce = useCallback(
-    async (text: string) => {
+    async (text: string, sample = false) => {
       const runId = ++runIdRef.current;
       const s = settingsRef.current;
       const shown = cleanForSpeech(text, s.creator);
-      say({ role: 'ultron', text: shown });
+      if (!sample) say({ role: 'ultron', text: shown });
       spokenRef.current = shown;
       go('speaking');
       for (const part of shown.match(/[^.!?…।؟۔。！？]+[.!?…।؟۔。！？]*\s*/g) || [shown]) {
@@ -1739,6 +1740,13 @@ export function UltronPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen, support]);
+
+  /** The setup's voice sample; again, or with another voice, it starts over. */
+  const hush = useCallback(() => bargeRef.current(), []);
+  const tryVoice = () => {
+    interrupt();
+    void announce(tr('Hello, I am Ultron. This is how I sound.'), true);
+  };
 
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
@@ -2454,7 +2462,14 @@ export function UltronPage() {
         </div>
       )}
 
-      {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
+      {tour !== null && (
+        <UltronTour
+          key={tour}
+          start={tour}
+          onClose={closeTour}
+          setup={{ settings, update, accents: ACCENTS, browserVoice: HAS_BROWSER_VOICE, onTryVoice: tryVoice, onQuiet: hush }}
+        />
+      )}
       {pilotCard && (
         <SupportBill
           title="Pilot is a premium feature. You get it free."
@@ -3197,10 +3212,10 @@ const CSS = `
 .jv-actions time{font-size:12px}
 .jv-actions code{font:12px/1.4 "Cascadia Mono",Consolas,monospace;color:var(--text,#cfe)}
 .jv-drawer h2{margin:0;font:600 13px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.3em;text-transform:uppercase;color:var(--acc)}
-.jv-drawer label,.jv-drawer fieldset{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;font-size:14px;color:var(--muted)}
-.jv-drawer legend{margin-bottom:8px}
+.jv-drawer label,.jv-drawer fieldset,.jv-setup label,.jv-setup fieldset{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;font-size:14px;color:var(--muted)}
+.jv-drawer legend,.jv-setup legend{margin-bottom:8px}
 .jv-drawer output{float:right;color:var(--text)}
-.jv-drawer select,.jv-drawer label>input:not([type]){height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font-size:15px}
+.jv-drawer select,.jv-drawer label>input:not([type]),.jv-setup select,.jv-setup input{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font-size:15px}
 .jv-drawer input[type=range]{accent-color:var(--acc);height:28px}
 .jv-check{flex-direction:row!important;align-items:center;gap:12px!important;min-height:44px;color:var(--text)!important}
 .jv-check input{width:20px;height:20px;accent-color:var(--acc)}
@@ -3216,6 +3231,9 @@ const CSS = `
 .jv-tour ul{padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .jv-tour b{color:var(--text)}
 .jv-tour kbd{padding:1px 6px;border:1px solid var(--line);border-radius:4px;font:12px "Cascadia Mono",Consolas,monospace}
+.jv-setup{display:flex;flex-direction:column;gap:14px}
+.jv-setup select{width:100%}
+.jv-setup .jv-swatches{flex-wrap:wrap}
 .jv-tour-dots{display:flex;gap:6px}
 .jv-tour-dots span{width:24px;height:4px;border-radius:2px;background:var(--line)}
 .jv-tour-dots .done{background:color-mix(in srgb,var(--acc) 50%,transparent)}

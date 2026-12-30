@@ -3,9 +3,10 @@ import { Check, Mic, Square } from 'lucide-react';
 import { authHeaders } from '../lib/api';
 import { tr } from '../lib/tr';
 import { Rich } from './Rich';
+import { SetupBasics, SetupVoice, type SetupProps } from './UltronSetup';
 
 /** First-run tour of the Ultron window; step VOICE records the owner's voiceprint. */
-export const VOICE = 4;
+export const VOICE = 6;
 const MAX_MS = 10000;
 
 type Clip = { blob: Blob; secs: number };
@@ -48,12 +49,12 @@ export function loadVoice(onOk: (v: NonNullable<Voice>) => void, onErr: (why: st
   };
 }
 
-export function UltronTour({ start, onClose }: { start: number; onClose: () => void }) {
+export function UltronTour({ start, onClose, setup }: { start: number; onClose: () => void; setup: SetupProps }) {
   const [step, setStep] = useState(start);
   const [voice, setVoice] = useState<Voice>(null);
   const [voiceErr, setVoiceErr] = useState('');
   useEffect(() => loadVoice((v) => (setVoice(v), setVoiceErr('')), setVoiceErr), []);
-  const steps = ['Welcome', 'Talking', 'What I can do', 'Your screen', 'Your voice', 'Ready'];
+  const steps = ['Your choices', 'Voice and brain', 'Welcome', 'Talking', 'What I can do', 'Your screen', 'Your voice', 'Ready'];
   const last = step === steps.length - 1;
   // Skipping or finishing without a voiceprint still asks for one (it's what keeps
   // Ultron from obeying its own voice, videos and other people). "Later" on that step closes.
@@ -65,14 +66,16 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
           {steps.map((s, i) => <span key={s} className={i === step ? 'on' : i < step ? 'done' : ''} />)}
         </div>
         <small className="jv-tour-count">{tr('Step {n} of {total}', { n: step + 1, total: steps.length })} · {tr(steps[step])}</small>
-        {step === 0 && (
+        {step === 0 && <SetupBasics {...setup} />}
+        {step === 1 && <SetupVoice {...setup} />}
+        {step === 2 && (
           <>
             <h2>{tr("I'm Ultron")}</h2>
             <p>{tr('Your assistant on this PC. I answer questions, run your PC, read your mail, set reminders and check on your system, all by voice.')}</p>
             <p>{tr('This quick setup shows you around and learns your voice, so I only take orders from you. It takes about a minute.')}</p>
           </>
         )}
-        {step === 1 && (
+        {step === 3 && (
           <>
             <h2>{tr('Talking to me')}</h2>
             <ul>
@@ -84,7 +87,7 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
             </ul>
           </>
         )}
-        {step === 2 && (
+        {step === 4 && (
           <>
             <h2>{tr('What I can do')}</h2>
             <dl className="jv-skills">
@@ -97,7 +100,7 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
             </dl>
           </>
         )}
-        {step === 3 && (
+        {step === 5 && (
           <>
             <h2>{tr('Your screen')}</h2>
             <ul>
