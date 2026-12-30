@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ultron import languages
+from ultron import languages, voice_id
 from ultron.languages import ui
 from ultron.server import assistant_tools, ultron_brain
 
@@ -223,3 +223,13 @@ def test_the_tool_menu_and_the_log_are_shown_in_spanish(client, monkeypatch):
     got = client.get("/v1/ultron/actions?lang=es").json()["actions"][0]
     assert (got["label"], got["result"]) == ("Bloquear PC", "PC bloqueado.")
     assert "label" not in client.get("/v1/ultron/actions").json()["actions"][0]
+
+
+def test_the_lines_to_read_out_loud_follow_the_window(client):
+    english = client.get("/v1/ultron/voice").json()["lines"]
+    assert english == voice_id.LINES
+    assert client.get("/v1/ultron/voice?lang=de").json()["lines"] == english
+    for path in ui._DIR.glob("*.json"):
+        lines = client.get(f"/v1/ultron/voice?lang={path.stem}").json()["lines"]
+        assert len(lines) == len(english) and not set(lines) & set(english), path.stem
+        assert all(line.startswith("Ultron") for line in lines)

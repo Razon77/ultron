@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Mic, Square } from 'lucide-react';
 import { authHeaders } from '../lib/api';
-import { tr } from '../lib/tr';
+import { tr, uiLang } from '../lib/tr';
 import { Rich } from './Rich';
 import { SetupBasics, SetupVoice, type SetupProps } from './UltronSetup';
 
@@ -27,11 +27,11 @@ const SKILLS: Array<[string, string, string]> = [
 
 /** Asks the server for the voice state until it answers: the window can open before the
  *  server does (#219). Each failure is reported. Returns a function that stops asking. */
-export function loadVoice(onOk: (v: NonNullable<Voice>) => void, onErr: (why: string) => void, retryMs = 2000) {
+export function loadVoice(onOk: (v: NonNullable<Voice>) => void, onErr: (why: string) => void, retryMs = 2000, lang = uiLang()) {
   let timer = 0;
   let gone = false;
   const load = () =>
-    fetch('/v1/ultron/voice', { headers: authHeaders() })
+    fetch(`/v1/ultron/voice?lang=${lang}`, { headers: authHeaders() })
       .then(async (r) => {
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `error ${r.status}`);
         return r.json();
@@ -53,7 +53,9 @@ export function UltronTour({ start, onClose, setup }: { start: number; onClose: 
   const [step, setStep] = useState(start);
   const [voice, setVoice] = useState<Voice>(null);
   const [voiceErr, setVoiceErr] = useState('');
-  useEffect(() => loadVoice((v) => (setVoice(v), setVoiceErr('')), setVoiceErr), []);
+  // again when the first step changes the language: the lines come in it
+  const lang = uiLang();
+  useEffect(() => loadVoice((v) => (setVoice(v), setVoiceErr('')), setVoiceErr, undefined, lang), [lang]);
   const steps = ['Your choices', 'Voice and brain', 'Welcome', 'Talking', 'What I can do', 'Your screen', 'Your voice', 'Ready'];
   const last = step === steps.length - 1;
   // Skipping or finishing without a voiceprint still asks for one (it's what keeps
@@ -228,7 +230,7 @@ function VoiceSetup({ voice, setVoice, loadErr }: { voice: Voice; setVoice: (v: 
     try {
       const r = await fetch('/v1/ultron/voice', { method: 'POST', headers: authHeaders(), body: form });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.detail || `error ${r.status}`);
+      if (!r.ok) throw new Error(tr(d.detail || `error ${r.status}`));
       setEnrolled(true);
       setClips([null, null, null]);
       setStatus(tr('Done. From now on I only take orders from your voice.'));

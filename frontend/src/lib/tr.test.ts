@@ -2,13 +2,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DICTIONARIES, setUiLang, tr, uiLang, uiLocale } from './tr';
 import { ignoredNote, isIgnoredNote } from './voiceCheck';
 import page from '../pages/UltronPage.tsx?raw';
+import bill from '../components/SupportBill.tsx?raw';
+import report from '../components/ErrorReportPanel.tsx?raw';
 import setup from '../components/UltronSetup.tsx?raw';
 import tour from '../components/UltronTour.tsx?raw';
 import vision from '../components/VisionMode.tsx?raw';
 import handsFree from './handsFree.ts?raw';
+import refusal from './refusal.ts?raw';
 import voice from './voiceCheck.ts?raw';
 
-const SOURCES = [page, setup, tour, vision, handsFree, voice];
+const SOURCES = [page, setup, bill, report, tour, vision, handsFree, voice];
 const unquote = (s: string) => s.replace(/\\(.)/g, '$1');
 
 /** Every text written as tr('…') or tr("…"). */
@@ -27,6 +30,9 @@ const tables = [
   ...table(page, 'const KOKORO_VOICES', '] as const', /, '([^']*)'\]/g),
   ...table(tour, 'const SKILLS', '\n];', /'((?:[^'\\]|\\.)*)'/g),
   ...table(tour, 'const steps = ', '];', /'([^']*)'/g),
+  ...table(bill, 'export const WAYS', '\n};', /(?:idName|other|alt): '([^']*)'/g),
+  ...table(bill, 'export const WAYS', '\n};', /'([a-z]+)'(?=[,\]])/g).filter((w) => w !== 'address'),
+  ...table(refusal, 'export const BANNER', '\n};', /(?:title|hint): '([^']*)'/g),
   ...table(vision, 'const GESTURES', '\n};', /(?:label|done): '([^']*)'/g),
   ...table(voice, 'const TOO_SHORT', '/** What', /= (?:'((?:[^'\\]|\\.)*)'|"([^"]*)");/g),
 ];
@@ -36,6 +42,8 @@ const FROM_SERVER = [
   'CPU headroom', 'Memory free', 'GPU headroom', 'GPU mem free', 'Disk free', 'Battery', 'Brain link', 'Brain speed', 'Self test',
   'assistant', 'pc', 'desktop', 'browser', 'bugbounty', 'self dev', 'sentinel mode',
   'ready', 'looking', 'waiting for your yes', 'done', 'stopped', 'error', 'passed', 'failed',
+  'cloud', 'hybrid', 'ok', 'no models', 'not answering', 'not used',
+  'Recording too long', 'Need 3 recordings of at least 1.5 seconds', 'Voice model unavailable',
   'critical', 'high', 'medium', 'low', 'info',
 ];
 const used = new Set([...direct, ...tables, ...FROM_SERVER]);

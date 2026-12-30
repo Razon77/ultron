@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { errorText, saveQr } from '../lib/brain';
 import { onNativePhone, onPhone } from '../lib/phone';
+import { tr } from '../lib/tr';
 import { useDialogFocus } from '../lib/useDialogFocus';
 
 // Tips: UPI in India, USDT (ERC-20) everywhere else. No link that opens a UPI app: PhonePe declines payments to a person that start from one.
@@ -63,8 +64,8 @@ export function SupportBill({ title, onClose, foot, children }: { title?: string
   const treat = way.treats[turn % way.treats.length];
   return (
     <div className="jv-scrim jv-tour-scrim" onClick={onClose}>
-      <section ref={dialog} tabIndex={-1} className={`jv-panel jv-bill ${foot ? 'jv-bill-footed' : ''}`} role="dialog" aria-modal="true" aria-label="Support Ultron" onClick={(e) => e.stopPropagation()}>
-        <button className="jv-icon jv-bill-x" onClick={onClose} aria-label="Close" autoFocus>
+      <section ref={dialog} tabIndex={-1} className={`jv-panel jv-bill ${foot ? 'jv-bill-footed' : ''}`} role="dialog" aria-modal="true" aria-label={tr('Support Ultron')} onClick={(e) => e.stopPropagation()}>
+        <button className="jv-icon jv-bill-x" onClick={onClose} aria-label={tr('Close')} autoFocus>
           <X size={18} />
         </button>
         <div className="jv-bill-ask">
@@ -73,40 +74,40 @@ export function SupportBill({ title, onClose, foot, children }: { title?: string
             <svg key={treat} viewBox="0 0 100 96" aria-hidden="true">
               {PICTURES[treat]}
             </svg>
-            <h2 aria-label={`Buy me a ${way.treats[0]}`}>
-              Buy me a <b key={treat}>{treat}</b>
+            <h2 aria-label={`${tr('Buy me a')} ${tr(way.treats[0])}`}>
+              {tr('Buy me a')} <b key={treat}>{tr(treat)}</b>
             </h2>
           </div>
-          <p>Ultron is free, and one person builds it. If it made your day easier, treat me to one.</p>
+          <p>{tr('Ultron is free, and one person builds it. If it made your day easier, treat me to one.')}</p>
           <div className="jv-pay">
-            <img src={way.qr} alt={way.alt} />
+            <img src={way.qr} alt={tr(way.alt)} />
             <div>
               <b>{by === 'upi' ? way.id : 'USDT (ERC-20)'}</b>
               <p role="status">
                 {said ||
                   (by === 'usdt'
-                    ? 'Send USDT on the Ethereum (ERC-20) network.'
+                    ? tr('Send USDT on the Ethereum (ERC-20) network.')
                     : onPhone()
                       ? 'Save the QR code, then pick it from the gallery in your UPI app.'
-                      : 'Scan with any UPI app.')}
+                      : tr('Scan with any UPI app.'))}
               </p>
               {by === 'upi' && onNativePhone() && (
                 <button className="jv-reset jv-go" onClick={() => void saveQr().then(() => setSaid('Saved to your gallery. Pick it in your UPI app.')).catch((e) => setSaid(errorText(e)))}>
                   Download QR
                 </button>
               )}
-              <button className="jv-reset" onClick={() => void navigator.clipboard.writeText(way.id).then(() => setSaid(`Copied: ${way.id}`)).catch(() => setSaid(way.id))}>
-                Copy {way.idName}
+              <button className="jv-reset" onClick={() => void navigator.clipboard.writeText(way.id).then(() => setSaid(tr('Copied: {id}', { id: way.id }))).catch(() => setSaid(way.id))}>
+                {tr('Copy {what}', { what: tr(way.idName) })}
               </button>
               <button className="jv-later" onClick={() => (setBy(by === 'upi' ? 'usdt' : 'upi'), setSaid(''))}>
-                {way.other}
+                {tr(way.other)}
               </button>
             </div>
           </div>
           <div className="jv-bill-free">
             {children}
             <button className="jv-reset" onClick={onClose}>
-              Not this time
+              {tr('Not this time')}
             </button>
           </div>
         </div>

@@ -403,4 +403,77 @@ export const es: Dictionary = {
   ', allow it, then press Pair again.': ', permítelo y vuelve a pulsar Emparejar.',
   'Another app already uses this PC’s Tailscale address, so Ultron left it alone. Your phone can’t connect until that app gives it up.':
     'Otra app ya usa la dirección de Tailscale de este PC, así que Ultron no la tocó. Tu teléfono no podrá conectarse hasta que esa app la deje libre.',
+
+  // connections, web app, credits
+  'Open Ultron · by Nitish': 'Open Ultron · por Nitish',
+  'Connections': 'Conexiones',
+  'Mic': 'Micrófono',
+  'none': 'ninguno',
+  'local only': 'solo local',
+  'no brain': 'sin cerebro',
+  'cloud': 'nube',
+  'hybrid': 'híbrido',
+  'no models': 'sin modelos',
+  'not answering': 'no responde',
+  'not used': 'sin usar',
+  'ok': 'bien',
+  'problem': 'con problemas',
+  'not reporting': 'sin datos',
+  'Local only: answers come from this PC right now.': 'Solo local: ahora mismo las respuestas salen de este PC.',
+  'No brain: start Ollama with a model pulled, or add a free AI key.':
+    'Sin cerebro: abre Ollama con un modelo descargado o agrega una clave de IA gratuita.',
+  'Ollama is not running: the offline model cannot answer.': 'Ollama no está abierto: el modelo sin conexión no puede responder.',
+  'Ollama is running but has no models: run ollama pull.': 'Ollama está abierto, pero no tiene modelos: ejecuta ollama pull.',
+  'OmniRoute is not answering: the cloud cannot answer through it.': 'OmniRoute no responde: la nube no puede contestar por ahí.',
+  'The microphone reported a problem: see desktop.log.': 'El micrófono avisó de un problema: mira desktop.log.',
+  'Ultron’s server isn’t answering.': 'El servidor de Ultron no responde.',
+  'Check the tray icon, or run this in Ultron’s folder:': 'Revisa el icono junto al reloj o ejecuta esto en la carpeta de Ultron:',
+  'Transcript messages': 'Mensajes de la conversación',
+  'iPhone, or no app: use the web app': 'iPhone, o sin la app: usa la versión web',
+  'Scan this with the phone’s camera, or open the link on it. Tailscale must be on.':
+    'Escanea esto con la cámara del teléfono o abre el enlace en él. Tailscale debe estar activado.',
+  'Then add the page to the Home Screen. An iPhone asks for the pairing key once more there. The web app gets no AI keys.':
+    'Luego agrega la página a la pantalla de inicio. Ahí el iPhone pide otra vez la clave de vinculación. La versión web no recibe claves de IA.',
+  'Credits': 'Créditos',
+  'Made by Nitish:': 'Hecho por Nitish:',
+  'Built on OpenJarvis and other open projects:': 'Basado en OpenJarvis y otros proyectos abiertos:',
+  'see them all': 'verlos todos',
+  '@{name} on Instagram': '@{name} en Instagram',
+
+  // error report
+  'Cause:': 'Causa:',
+  'Copied': 'Copiado',
+  'Copy details': 'Copiar detalles',
+  'Report as GitHub issue': 'Reportar en GitHub',
+  'The issue gets the essentials (GitHub refuses very long links); “Copy details” has everything.':
+    'El reporte lleva lo esencial (GitHub rechaza enlaces muy largos); “Copiar detalles” lo tiene todo.',
+  'Include browser console errors ({n})': 'Incluir los errores de la consola del navegador ({n})',
+  'Dismiss': 'Descartar',
+
+  // support
+  'Support Ultron': 'Apoyar a Ultron',
+  'Close': 'Cerrar',
+  'Buy me a': 'Invítame',
+  'chai': 'un chai',
+  'coffee': 'un café',
+  'tea': 'un té',
+  'dinner': 'una cena',
+  'Ultron is free, and one person builds it. If it made your day easier, treat me to one.':
+    'Ultron es gratis y lo hace una sola persona. Si te facilitó el día, invítame.',
+  'UPI ID': 'ID de UPI',
+  'address': 'dirección',
+  'UPI QR code': 'Código QR de UPI',
+  'QR code for the USDT (ERC-20) address': 'Código QR de la dirección USDT (ERC-20)',
+  'Outside India? Tip with crypto': '¿Fuera de la India? Apoya con cripto',
+  'In India? Tip with UPI': '¿En la India? Apoya con UPI',
+  'Send USDT on the Ethereum (ERC-20) network.': 'Envía USDT por la red Ethereum (ERC-20).',
+  'Scan with any UPI app.': 'Escanéalo con cualquier app de UPI.',
+  'Copied: {id}': 'Copiado: {id}',
+  'Copy {what}': 'Copiar {what}',
+  'Not this time': 'Ahora no',
+
+  // learning your voice
+  'Recording too long': 'La grabación es muy larga',
+  'Need 3 recordings of at least 1.5 seconds': 'Hacen falta 3 grabaciones de al menos 1,5 segundos',
+  'Voice model unavailable': 'El modelo de voz no está disponible',
 };
