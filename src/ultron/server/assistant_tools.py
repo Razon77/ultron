@@ -838,10 +838,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("weather, inbox, calendar and news", brief)
 
     if name == "read_screen":
-        if not _asked(
-            said,
-            r"\b(screen|display|monitor|window|looking at|on my (pc|laptop|computer)|dekh|see this|what('s| is) this)\b",
-        ):
+        if not _said(said, "screen"):
             return "Only look at the screen when the user asks about their screen."
         # The local model's answer goes straight to the user; the cloud model never sees it.
         return {
@@ -943,7 +940,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return f"Opened {p.name}."
 
     if name == "read_clipboard":
-        if not _asked(said, r"\b(clipboard|copied|copy|paste)\b"):
+        if not _said(said, "clipboard"):
             return "Only read the clipboard when the user asks about what they copied."
         text = _clipboard()[:4000]
         return _untrusted("the clipboard", text or "(the clipboard has no text)")

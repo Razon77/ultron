@@ -58,6 +58,26 @@ def test_remember_forget_remind_words_are_unchanged():
     assert assistant_tools.languages is languages
 
 
+@pytest.mark.parametrize(
+    "said, screen, clipboard",
+    [
+        ("what's on my screen", True, False),
+        ("what am I looking at", True, False),
+        ("what is on my laptop", True, False),
+        ("what's this", True, False),
+        ("dekh yeh kya hai", True, False),
+        ("translate what I copied", False, True),
+        ("paste it here", False, True),
+        ("read my clipboard", False, True),
+        ("send it", False, False),
+        ("open notepad", False, False),
+    ],
+)
+def test_screen_and_clipboard_words_are_unchanged(said, screen, clipboard):
+    assert assistant_tools._said(said, "screen") is screen
+    assert assistant_tools._said(said, "clipboard") is clipboard
+
+
 def test_the_hindi_voice_and_detection_come_from_the_pack():
     assert ultron_voice.HINDI_VOICE == "hi-IN-MadhurNeural"
     assert ultron_voice.is_hindi("नमस्ते सर")
