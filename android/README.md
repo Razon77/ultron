@@ -81,6 +81,15 @@ reads and hears it in their language, and then the phone listens to them.
 - What is said is only translated. It never reaches the commands, Pilot or the PC's tools.
 - The talk is not saved. The microphone goes off after two silences, and when you leave the app.
 
+## Notifications
+
+*"Read my notifications"*, *"Any messages from Ravi?"* and *"Reply to Ravi that I'm on my way"* work without an AI
+(`NoticePlugin.kt`, `frontend/src/lib/notices.ts`). Android asks you to allow it the first time you use it.
+
+- It looks only when you ask. Nothing is stored, and nothing is sent to an AI or a PC.
+- A reply goes out only after "yes" or a tap on **Send it**, through the message's own Reply button. The question expires after a minute, and saying anything else drops it.
+- Login codes are not read aloud. Bank and password apps are left out, as with Pilot.
+
 ## Without your PC
 
 The phone looks things up itself, with any AI, Gemma too: "weather in Pune", "what's in the news", "search for …",
