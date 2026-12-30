@@ -88,6 +88,7 @@ def test_other_systems_say_so(monkeypatch):
     assert _ask(topics=["disks"]) == "That works on Windows only so far."
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the brain loads Windows parts")
 def test_the_brain_offers_it_and_marks_the_answer_untrusted(windows):
     names = [t["function"]["name"] for t in ultron_brain._all_tools()]
     assert "pc_state" in names
