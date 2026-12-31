@@ -5,8 +5,7 @@
  * so a stranger's sentence can't make Ultron do anything.
  */
 import { answer, errorText, gemmaState, pcKeys, routes, why } from './brain';
-import { hub, isSynced, loadLink } from './phone';
-import { authHeaders } from './api';
+import { loadLink } from './phone';
 
 export type Lang = { code: string; own: string; name: string };
 /** Languages Android's speech service listens to. Whether this phone can say them is asked separately (canSay). */
@@ -89,7 +88,7 @@ export function interpretCommand(said: string, lang: string): Pair | null {
   return { mine: last.mine === theirs ? own : last.mine, theirs };
 }
 
-export type Said = { mine: boolean; text: string; other: string };
+export type Said = { mine: boolean; text: string; other: string; by?: string };
 
 const rules = (from: Lang, to: Lang, earlier: Said[]) =>
   `You are an interpreter between two people talking face to face. Translate what is inside <said> from ${from.name} into ${to.name}, ` +
@@ -106,45 +105,48 @@ export function tidy(reply: string, said: string): string {
   return quoted && !/^["“«„'‘「]/.test(said.trim()) && !/["“”«»„「」]/.test(quoted[1]) ? quoted[1].trim() : text;
 }
 
-const PC_MODEL = 'qwen3.5:2b'; // as in UltronPage.tsx
+const SCRIPTS: Record<string, string> = {
+  hi: 'Devanagari', mr: 'Devanagari', te: 'Telugu', ta: 'Tamil', kn: 'Kannada', ml: 'Malayalam', bn: 'Bengali', gu: 'Gujarati', pa: 'Gurmukhi',
+  ur: 'Arabic', ar: 'Arabic', fa: 'Arabic', uk: 'Cyrillic', ru: 'Cyrillic', th: 'Thai', ja: 'Han Hiragana Katakana', ko: 'Hangul Han', cmn: 'Han',
+};
+/** A word of a third language slipped in ("peanuts" in Korean, inside a Tamil sentence): not to be read out. Latin letters are fine: names. */
+export function strays(text: string, to: Lang): boolean {
+  const fine = `Latin Common Inherited ${SCRIPTS[to.code.split('-')[0]] ?? ''}`.trim().split(' ');
+  return new RegExp(`(?![${fine.map((f) => `\\p{Script=${f}}`).join('')}])\\p{L}`, 'u').test(text);
+}
+
+/**
+ * Languages Gemma on the phone translates well enough, both ways, tried with the phone's own model on sentences about food,
+ * medicine, numbers and rooms. In the others peanuts became almonds (Tamil), sesame (Telugu) or dates (Urdu).
+ * The PC's small model (qwen3.5:2b) did worse, so it isn't asked at all.
+ */
+const GEMMA_KNOWS = 'en hi bn es pt fr de it nl ru tr ar id vi th ja cmn'.split(' ');
+const gemmaKnows = (l: Lang) => GEMMA_KNOWS.includes(l.code.split('-')[0]);
+
 export class NoBrain extends Error {}
 
-/** One sentence in the other language. Throws NoBrain when nothing can answer, else an Error that says what to do. */
-export async function translate(said: string, from: Lang, to: Lang, earlier: Said[], signal: AbortSignal): Promise<string> {
+/** One sentence in the other language, and which AI wrote it. Throws NoBrain when nothing can answer, else an Error that says what to do. */
+export async function translate(said: string, from: Lang, to: Lang, earlier: Said[], signal: AbortSignal): Promise<{ text: string; by: string }> {
   const messages = [
     { role: 'system', content: rules(from, to, earlier.slice(-3)) },
     { role: 'user', content: `<said>${said.replace(/<\/?said>/g, '')}</said>` },
   ];
   const reasons: string[] = [];
-  const own = routes(loadLink(), pcKeys(), messages, null, (await gemmaState()).state === 'ready', { temperature: 0.2, max_tokens: 500 });
-  for (const route of own) {
+  const hard = [from, to].find((l) => !gemmaKnows(l));
+  for (const route of routes(loadLink(), pcKeys(), messages, null, (await gemmaState()).state === 'ready', { temperature: 0.2, max_tokens: 500 })) {
+    if (hard && route.name === 'Gemma') {
+      reasons.push(`Gemma on this phone isn’t good enough at ${hard.name}. Add a free AI key in Settings for it.`);
+      continue;
+    }
     try {
       let full = '';
       for await (const piece of answer(route, messages, null, signal)) full += piece;
       const text = tidy(full, said);
-      if (text) return text;
-      reasons.push(`${route.name} had no answer.`);
+      if (text && !strays(text, to)) return { text, by: route.name };
+      reasons.push(text ? `${route.name} mixed up the languages. Please say it again.` : `${route.name} had no answer.`);
     } catch (e) {
       signal.throwIfAborted();
       reasons.push(why(route.name, e));
-    }
-  }
-  if (isSynced()) {
-    // The PC's plain model, never its brain: that one has tools, and here strangers talk.
-    try {
-      const r = await fetch(`${hub()}/v1/chat/completions`, {
-        method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ model: PC_MODEL, messages, temperature: 0.2, max_tokens: 500, stream: false }),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
-      });
-      if (!r.ok) throw new Error(String(r.status));
-      const text = tidy(String((await r.json()).choices?.[0]?.message?.content ?? ''), said);
-      if (text) return text;
-      reasons.push('Your PC had no answer.');
-    } catch (e) {
-      signal.throwIfAborted();
-      reasons.push(why('Your PC', e));
     }
   }
   if (!reasons.length) throw new NoBrain('no AI');

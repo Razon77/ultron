@@ -110,7 +110,7 @@ You can use either one alone. If you have both, [link them](#pc-and-phone-togeth
 - **Routines.** *"When I say movie time, volume 40, turn off the flashlight and open Netflix."* Then just say *"Movie time."*
 - **Morning brief.** *"Morning brief"* tells you the day, the weather and the news, with no AI key. Put it in a routine and just say *"Good morning."*
 - **Pilot.** It reads the buttons on the screen, then taps, scrolls and types for you. A **STOP** button stays on top. It refuses banking, payment and password apps, and never types into password boxes.
-- **An interpreter between two people.** *"Tamil interpreter."* Put the phone between you: each of you speaks, and the other reads and hears it in their own language. 30 languages, with any AI, Gemma too.
+- **An interpreter between two people.** *"Tamil interpreter."* Put the phone between you: each of you speaks, and the other reads and hears it in their own language. 30 languages, 17 of them with Gemma too.
 - **Camera.** Translate a menu, ask what something is, or count calories, with the back camera, the front one, or both at once.
 - **Weather, news and web search**, with no PC needed.
 - **Memory.** *"Remember that I park on level 3."* It stays on the phone. Passwords, codes and card numbers are never kept.

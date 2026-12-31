@@ -13,9 +13,9 @@ vi.mock('./brain', async (real) => ({
     yield* (said ?? '').split(/(?= )/);
   },
 }));
-vi.mock('./phone', () => ({ loadLink: () => ({}), isSynced: () => false, hub: () => '' }));
+vi.mock('./phone', () => ({ loadLink: () => ({}) }));
 
-import { interpretCommand, langOf, LANGS, lastPair, keepPair, NoBrain, tidy, translate } from './interpret';
+import { interpretCommand, langOf, LANGS, lastPair, keepPair, NoBrain, strays, tidy, translate } from './interpret';
 
 const kept = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
@@ -29,7 +29,7 @@ const ask = (s: string, lang = 'en-US') => {
   const p = interpretCommand(s, lang);
   return p && [langOf(p.mine).name, langOf(p.theirs).name].join('-');
 };
-const go = (said: string) => translate(said, langOf('en-US'), langOf('hi-IN'), [], new AbortController().signal);
+const go = async (said: string, to = 'hi-IN') => (await translate(said, langOf('en-US'), langOf(to), [], new AbortController().signal)).text;
 
 it('opens for the two languages you name', () => {
   for (const s of ['Interpreter', 'Hey Ultron, be my interpreter please.', 'interpreter mode', 'translator', 'दुभाषिया खोलो']) expect(ask(s), s).toBe('English-Hindi');
@@ -77,6 +77,25 @@ it('asks the next AI when one fails, and says why when none can', async () => {
   await expect(go('Hello')).rejects.toThrow('Google’s limit is used up for now. Try again later, or add another key. Gemma had no answer.');
   ai.names = [];
   await expect(go('Hello')).rejects.toBeInstanceOf(NoBrain);
+});
+
+it('never says a sentence with a word of a third language in it', async () => {
+  expect(strays('என் மகனுக்கு땅콩 ஒவ்வாமை.', langOf('ta-IN'))).toBe(true); // a real answer of a small AI: "peanuts" in Korean
+  for (const [code, text] of [['ta-IN', 'என் மகனுக்கு Peanut ஒவ்வாமை, 6:45 மணி।'], ['ja-JP', '写真を撮っていただけますか?コーヒー'], ['ko-KR', '안녕하세요 韓國'], ['cmn-Hans-CN', '你好,Ravi!'], ['ur-PK', 'آپ کیسے ہیں؟'], ['es-ES', '¿Dónde está?'], ['mr-IN', 'नमस्कार'], ['pa-Guru-IN', 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ']])
+    expect(strays(text, langOf(code)), code).toBe(false);
+  expect(strays('Where is the स्टेशन?', langOf('en-US'))).toBe(true);
+  ai.names = ['Google', 'Gemma'];
+  ai.says = { Google: 'मुझे 땅콩 से एलर्जी है', Gemma: 'मुझे मूंगफली से एलर्जी है' };
+  expect(await go('I am allergic to peanuts')).toBe('मुझे मूंगफली से एलर्जी है');
+  ai.names = ['Google'];
+  await expect(go('Peanuts')).rejects.toThrow('Google mixed up the languages. Please say it again.');
+});
+
+it('does not ask Gemma for a language it gets wrong', async () => {
+  ai.names = ['Google', 'Gemma'];
+  ai.says = { Google: new Error('429'), Gemma: 'பாதாம்' };
+  await expect(go('Peanuts', 'ta-IN')).rejects.toThrow('Gemma on this phone isn’t good enough at Tamil. Add a free AI key in Settings for it.');
+  expect(ai.asked.map((a) => a.name)).toEqual(['Google']);
 });
 
 it('has each language once', () => {

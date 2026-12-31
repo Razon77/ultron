@@ -201,7 +201,9 @@ When your PC is linked, it gets the commands. Add "on my phone" to do them on th
 
 Tap a language to change it. Tap the loudspeaker to hear a sentence again. If the phone has no voice for a language, let them read it.
 
-It can make mistakes. For something important, such as medicine or a contract, ask a person to check.
+It can make mistakes. For something important, such as medicine, an allergy or a contract, ask a person to check.
+
+Gemma translates between English, Hindi, Bengali, Spanish, Portuguese, French, German, Italian, Dutch, Russian, Turkish, Arabic, Indonesian, Vietnamese, Thai, Japanese and Chinese. For the other languages you need an AI key, because Gemma gets too many words wrong in them.
 
 ## Hear your messages, and answer them
 

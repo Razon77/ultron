@@ -77,7 +77,7 @@ each person (`frontend/src/lib/interpret.ts`, `components/PhoneInterpreter.tsx`)
 reads and hears it in their language, and then the phone listens to them.
 
 - The phone's own speech service listens and speaks. Without a voice for a language, the text is there to read.
-- Your AI translates, the same ones in the same order as in the chat. With Gemma the words stay on the phone.
+- Your AI translates, the same ones in the same order as in the chat. With Gemma the words stay on the phone; it is only asked for the languages it does well (`GEMMA_KNOWS`).
 - What is said is only translated. It never reaches the commands, Pilot or the PC's tools.
 - The talk is not saved. The microphone goes off after two silences, and when you leave the app.
 

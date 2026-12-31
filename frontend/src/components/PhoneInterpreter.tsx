@@ -119,9 +119,9 @@ export function PhoneInterpreter({ pair, onPair, onExit, onNoBrain, male, rate, 
       setTurn({ mine, phase: 'thinking' });
       setTalk((t) => [...t.slice(-20), { mine, text: heard, other: '' }]);
       try {
-        const other = await translate(heard, lang(mine), lang(!mine), talkRef.current.filter((x) => x.other), quit.signal);
+        const { text: other, by } = await translate(heard, lang(mine), lang(!mine), talkRef.current.filter((x) => x.other), quit.signal);
         if (!mineNow()) return;
-        setTalk((t) => [...t.slice(0, -1), { mine, text: heard, other }]);
+        setTalk((t) => [...t.slice(0, -1), { mine, text: heard, other, by }]);
         setTurn({ mine: !mine, phase: 'speaking' });
         await say(other, !mine);
       } catch (e) {
@@ -173,6 +173,7 @@ export function PhoneInterpreter({ pair, onPair, onExit, onNoBrain, male, rate, 
             <p className="pi-m pi-own">{hello(l.code)}</p>
           )}
           {mine && last?.mine && last.other && voices && !voices.includes(voiceCode(lang(false))) && <small>No {lang(false).name} voice on this phone: let them read it.</small>}
+          {mine && last?.by === 'Gemma' && <small>By Gemma, a small AI. Double-check medicine, allergies and prices.</small>}
           {heardHere && !silent && (
             <button className="pi-again" onClick={() => void again(text, mine)} aria-label={`Say it again in ${l.name}`}><Volume2 size={20} /></button>
           )}
