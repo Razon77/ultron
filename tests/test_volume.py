@@ -1,5 +1,6 @@
 """The volume tool reads and sets what Windows really has, and never guesses."""
 
+import subprocess
 import sys
 
 import pytest
@@ -63,3 +64,28 @@ def test_unmute_is_not_sent_as_mute():
         return next(hits)[1]["action"]
 
     assert (action("mute"), action("unmute the sound")) == ("mute", "unmute")
+
+
+def test_a_volume_command_leaves_its_thread_in_the_mode_screen_jobs_need():
+    """Asked for before any screen job, so nothing else has set the COM mode yet."""
+    code = """
+import ctypes, threading
+
+def job():
+    from ultron.server import volume  # loaded by the command itself, on its own thread
+    try:
+        volume.get()
+    except OSError:
+        pass  # no sound device: the thread is set up all the same
+    kind, more = ctypes.c_int(-1), ctypes.c_int()
+    ctypes.windll.ole32.CoGetApartmentType(ctypes.byref(kind), ctypes.byref(more))
+    print("MTA" if kind.value == 1 else f"other {kind.value}")
+
+t = threading.Thread(target=job)
+t.start()
+t.join()
+"""
+    ran = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
+    )
+    assert ran.stdout.strip() == "MTA", ran.stderr

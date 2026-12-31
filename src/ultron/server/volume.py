@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import sys
 from typing import Any
 
-import comtypes
-from comtypes import COMMETHOD, GUID, HRESULT
+if sys.platform != "win32":
+    raise ImportError("the volume is read from Windows")
+
+from ultron.server import desktop_control  # noqa: F401 -- first: it sets the COM mode
+
+import comtypes  # isort: skip
+from comtypes import COMMETHOD, GUID, HRESULT  # isort: skip
 
 _FLOAT, _UINT, _INT, _VOID = (
     ctypes.c_float,
