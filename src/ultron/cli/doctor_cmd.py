@@ -505,7 +505,11 @@ def _check_local_model_problems() -> List[CheckResult]:
     # 1. Raw OLLAMA_HOST in the Windows/user environment (or cloud-keys.env) is not
     #    a client URL.
     for label, raw, source in (
-        ("OLLAMA_HOST env", raw_env, "the Windows user environment"),
+        (
+            "OLLAMA_HOST env",
+            raw_env,
+            "the Windows user environment" if sys.platform == "win32" else "the environment",
+        ),
         ("OLLAMA_HOST in cloud-keys.env", saved_host, "cloud-keys.env"),
     ):
         if raw is None or raw == "":
@@ -524,7 +528,9 @@ def _check_local_model_problems() -> List[CheckResult]:
                 # client form is enough for every other key reader.
                 fix = (
                     "ultron doctor --fix  (saves the client form in "
-                    "~/.openjarvis/cloud-keys.env; the Windows variable is left as "
+                    "~/.openjarvis/cloud-keys.env; the "
+                    + ("Windows variable" if sys.platform == "win32" else "environment variable")
+                    + " is left as "
                     "it is)"
                 )
             results.append(
@@ -533,7 +539,8 @@ def _check_local_model_problems() -> List[CheckResult]:
                     "warn",
                     f"'{raw}' is not a client address; Ultron uses {resolved}",
                     details="Ollama's own listen form (0.0.0.0) breaks clients on "
-                    f"Windows. Set in {source}; Ultron normalizes it, but other tools "
+                    f"{'Windows' if sys.platform == 'win32' else 'some clients'}. "
+                    f"Set in {source}; Ultron normalizes it, but other tools "
                     "may not.",
                     fix=fix,
                 )
@@ -847,7 +854,11 @@ def _try_section(
                         f"  [green]✓[/green] Switched to {new_model}; answered: "
                         f"{answer2[:120]}"
                     )
-                    say("  Restart Ultron to use it: Start Ultron.cmd")
+                    say(
+                        "  Restart Ultron to use it: Start Ultron.cmd"
+                        if sys.platform == "win32"
+                        else "  Restart Ultron to use it."
+                    )
                 else:
                     results.append(
                         CheckResult(
@@ -957,7 +968,9 @@ def _apply_fixes(checks: List[CheckResult]) -> List[CheckResult]:
                 CheckResult(
                     "OLLAMA_HOST env",
                     "ok",
-                    f"Saved {resolved} in cloud-keys.env; the Windows variable is "
+                    f"Saved {resolved} in cloud-keys.env; the "
+                    + ("Windows variable" if sys.platform == "win32" else "environment variable")
+                    + " is "
                     "unchanged",
                 )
             )

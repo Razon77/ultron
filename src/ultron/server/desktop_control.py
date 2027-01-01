@@ -23,6 +23,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from typing import Any, NamedTuple
 
 import psutil
@@ -180,6 +181,11 @@ TOOLS = [
         },
     },
 ]
+for _tool in TOOLS:
+    _fn = _tool["function"]
+    _fn["description"] += (
+        " On Linux, typing replaces field contents and excludes multiline text."
+    )
 NAMES = {t["function"]["name"] for t in TOOLS}
 
 _RISKY = re.compile(
@@ -207,6 +213,10 @@ _RISKY_KEYS = {
 # boxes), so the "say yes before Send/Post" rule must cover the keys too, not only
 # clicks on a button named Send. Enter elsewhere (Calculator, a search box) stays free.
 _SUBMIT_KEYS = {"enter", "return", "ctrl+enter", "ctrl+return"}
+# Linux only: also covers Space, which activates a focused button (GTK/AT-SPI) the
+# same way Enter submits a field. Kept separate from _SUBMIT_KEYS so Windows' own
+# press()/run() path, which this set is not used by, is unaffected.
+_LINUX_ACTIVATE_KEYS = _SUBMIT_KEYS | {"space"}
 _OUTBOUND = re.compile(
     r"\b(send|post|publish|submit|reply|tweet|comment|share|buy|pay|purchase|"
     r"place order|checkout|check out|transfer)\b",
@@ -225,12 +235,20 @@ def _risky_combo(combo: str) -> bool:
     first (aliases like 'control'/'del', modifier order, empty parts), because
     press() accepts 'f4+alt', 'control+w' or 'shift+del' just like the canonical
     spelling, and an exact string match let those skip the confirmation."""
-    keys = [
-        _KEY_ALIASES.get(k.strip(), k.strip()) for k in combo.split("+") if k.strip()
-    ]
-    mods = sorted((k for k in keys if k in _MODIFIERS), key=_MODIFIERS.index)
-    rest = [k for k in keys if k not in _MODIFIERS]
-    return "+".join(mods + rest) in _RISKY_KEYS
+    parts = _combo_parts(combo)
+    rest = [k for k in parts if k not in _MODIFIERS]
+    # More than one non-modifier key (or a repeated one) can hold a second,
+    # unlisted combo down at the same time as a listed one (e.g. "alt+f4+w"
+    # holds alt+f4 down while press() sends w) -- its own canonical string
+    # isn't in _RISKY_KEYS, so without this it would skip confirmation.
+    if len(rest) > 1 or len(parts) != len(set(parts)):
+        return True
+    return "+".join(parts) in _RISKY_KEYS
+
+
+def _combo_parts(combo: str) -> list[str]:
+    keys = [_KEY_ALIASES.get(k.strip(), k.strip()) for k in combo.lower().split("+") if k.strip()]
+    return sorted((k for k in keys if k in _MODIFIERS), key=_MODIFIERS.index) + [k for k in keys if k not in _MODIFIERS]
 
 
 _VK = {
@@ -261,15 +279,34 @@ _VK = {
 }
 _VK.update({f"f{i}": 0x6F + i for i in range(1, 13)})
 
-_user32 = ctypes.windll.user32
-_kernel32 = ctypes.windll.kernel32
+_EVDEV = {
+    "ctrl": 29, "control": 29, "shift": 42, "alt": 56, "win": 125,
+    "enter": 28, "return": 28, "esc": 1, "escape": 1, "tab": 15, "space": 57,
+    "backspace": 14, "delete": 111, "del": 111, "up": 103, "down": 108,
+    "left": 105, "right": 106, "pageup": 104, "pagedown": 109,
+    "home": 102, "end": 107, "insert": 110, "printscreen": 99,
+    **dict(zip("abcdefghijklmnopqrstuvwxyz", (30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44))),
+    **dict(zip("0123456789", (11, 2, 3, 4, 5, 6, 7, 8, 9, 10))),
+    **{f"f{i}": code for i, code in enumerate((59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88), 1)},
+}
 
-# uiautomation keeps one COM client for the whole process, but tools run on many server
-# threads. By default COM ties the client to the thread that made it, and the server
-# crashed when that thread closed COM while another was reading (issue #304). comtypes
-# reads this flag: every thread shares one apartment, held open while Ultron runs.
-sys.coinit_flags = 0  # COINIT_MULTITHREADED
-ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
+# Windows-only: every function below that calls _user32/_kernel32 is itself
+# Windows-only (the Linux backend lives in desktop_backend_linux.py and never
+# calls them). Guarded so importing this module on Linux/macOS doesn't crash;
+# ctypes has no .windll attribute there at all.
+if sys.platform == "win32":
+    _user32 = ctypes.windll.user32
+    _kernel32 = ctypes.windll.kernel32
+
+    # uiautomation keeps one COM client for the whole process, but tools run on many
+    # server threads. By default COM ties the client to the thread that made it, and
+    # the server crashed when that thread closed COM while another was reading
+    # (issue #304). comtypes reads this flag: every thread shares one apartment, held
+    # open while Ultron runs.
+    sys.coinit_flags = 0  # COINIT_MULTITHREADED
+    ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
+else:
+    _user32 = _kernel32 = None
 
 
 # -- real input --------------------------------------------------------------------
@@ -992,7 +1029,11 @@ def _spot(
     is not a tuple says why not, and goes back to the model as it is.
     Written words first (read on this PC), then the numbered picture."""
     lines, left, top = read or _read(win)
-    lines = lines or []
+    if lines is None:
+        return (
+            "I can't rule out a password field in this window, so I won't send "
+            "a picture of it. Click it yourself."
+        )
     hits = screen_text.find(lines, target)
     if hits:
         if isinstance(nth, int) and 1 <= nth <= len(hits):
@@ -1186,7 +1227,511 @@ def _enter_sends(win: Any) -> str:
     return f"the “{send[:40]}” button" if send else ""
 
 
+# Linux confirmations retain the actual AT-SPI objects, not a name to search again.
+_LINUX_SHOWN = None
+_LINUX_PENDING: dict[str, tuple[Any, Any, str, str, bool, bool]] = {}
+_LINUX_UNSUPPORTED = "Not supported on Linux yet: no synthetic input backend."
+
+_SECRET_RE = re.compile(r"pass(word|code)|\bpin\b|otp|cvv|card number", re.I)
+
+
+def _is_secret(c: Any) -> bool:
+    """Shared by desktop_type and desktop_keys: a password field must refuse
+    both typing into it and raw key presses while one is on screen."""
+    from ultron.server import desktop_backend_linux as backend
+
+    if c.role == "password text":
+        return True
+    if c.role in backend._EDITABLE_ROLES and not c.name:
+        return True
+    return bool(c.name and _SECRET_RE.search(c.name))
+
+
+def _combo_refusal(parts: list[str]) -> str:
+    """Why this parsed key combo must not be sent, or "" if it's fine to send.
+
+    More than one non-modifier key, or a repeated key, lets a combo like
+    "alt+f4+w" hold alt and f4 down together (both are "all but the last"
+    in the send loop) while its own canonical string ("alt+f4+w") isn't the
+    recognized risky pattern ("alt+f4") -- smuggling a dangerous combo past
+    the confirmation gate inside a longer one that reads as harmless. There
+    is no real shortcut that needs two non-modifier keys held at once, so
+    this is refused outright rather than merely asked to confirm."""
+    if not parts:
+        return "Say which key to press."
+    unknown = next((k for k in parts if k not in _EVDEV), None)
+    if unknown:
+        return f"I don't know how to send the key {unknown!r}."
+    rest = [k for k in parts if k not in _MODIFIERS]
+    if len(rest) > 1 or len(parts) != len(set(parts)):
+        return "I only send one key at a time, with modifiers."
+    return ""
+
+
+_LINUX_INPUT = None
+_LINUX_INPUT_LOCK = threading.Lock()
+_LINUX_ACTIONS: dict[str, tuple[Any, str, dict[str, Any]]] = {}
+
+
+def _linux_input():
+    global _LINUX_INPUT
+    with _LINUX_INPUT_LOCK:
+        if _LINUX_INPUT is None:
+            from ultron.server.desktop_input_linux import RemoteDesktopInput
+            client = RemoteDesktopInput()
+            if not client.connect():
+                client.close()
+                return None
+            _LINUX_INPUT = client
+        return _LINUX_INPUT
+
+
+def _linux_picture(win: Any) -> Any:
+    from ultron.server import desktop_backend_linux as backend
+    from ultron.server.portal_screenshot_linux import capture
+    try:
+        # get_extents() is confirmed live: real, varied positions for Chromium/Electron
+        # windows (XWayland-backed), but (0, 0, w, h) every time for native GTK3 apps on
+        # pure Wayland (zenity, confirmed live) -- GTK3 itself has no way to ask the
+        # compositor its own window position there, so this isn't a degenerate case we
+        # can fix by asking differently. (0, 0) is indistinguishable from "can't tell",
+        # so treat it as untrustworthy rather than risk acting at the wrong on-screen
+        # spot: a real window that happens to sit exactly at the screen's origin is a
+        # rare false negative, far better than a wrong click elsewhere on a false one.
+        r = win.get_extents(backend.Atspi.CoordType.SCREEN)
+        if r.x == 0 and r.y == 0:
+            return None
+        box = (r.x, r.y, r.x + r.width, r.y + r.height)
+        if r.width <= 0 or r.height <= 0:
+            return None
+        image = capture()
+        if image is None or box[0] < 0 or box[1] < 0 or box[2] > image.width or box[3] > image.height:
+            return None
+        return image.crop(box), box
+    except Exception:
+        return None
+
+
+def _linux_read(win: Any) -> tuple[Any, int, int]:
+    shot = _linux_picture(win)
+    if shot is None:
+        return None, 0, 0
+    image, box = shot
+    return screen_text.ocr(image), box[0], box[1]
+
+
+def _linux_spot(win: Any, target: str, nth: Any = None, read: Any = None) -> Any:
+    lines, left, top = read or _linux_read(win)
+    if lines is None:
+        return "I can't rule out a password field in this window, so I won't send a picture of it. Click it yourself."
+    hits = screen_text.find(lines, target)
+    if hits:
+        if isinstance(nth, int) and 1 <= nth <= len(hits):
+            hits = [hits[nth - 1]]
+        if len(hits) > 1:
+            return {"untrusted": "the window", "data": {"problem": f"“{target}” is written {len(hits)} times. Call again with nth.", "lines, top to bottom": [h[2][:60] for h in hits]}}
+        x, y, line = hits[0]
+        return left + x, top + y, line
+    from ultron.server import desktop_backend_linux as backend
+    if screen_text.asks_for_secret(lines) or any(
+        c.role == "password text" or re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", c.name, re.I)
+        for c in backend.list_controls(win)
+    ):
+        return "A password field is on screen, so I won't send a picture of it. Click it yourself."
+    # The Windows vision fallback relies on Windows UI Automation; fail closed here.
+    return f"I looked but couldn't see “{target}” in {win.get_name() or 'the window'}."
+
+
+def _linux_pending_action(win: Any, action: str, args: dict[str, Any]) -> dict[str, str]:
+    token = uuid.uuid4().hex
+    _LINUX_ACTIONS[token] = (win, action, args)
+    return {"token": token}
+
+
+def _linux_click(client: Any, args: dict[str, Any]) -> bool:
+    button = 273 if args.get("right") else 272
+    if not client.click_button(button):
+        return False
+    if args.get("double"):
+        time.sleep(0.08)
+        return client.click_button(button)
+    return True
+
+
+def _linux_active(win: Any) -> bool:
+    """Is *win* still the one, unique active window? AT-SPI's own ACTIVE flag
+    on a window is self-reported and unreliable (active_window()'s docstring:
+    a window can claim it without real WM focus, and more than one can claim
+    it at once) -- active_window() already resolves that ambiguity to None,
+    so compare identity against it rather than trust win's own state."""
+    from ultron.server import desktop_backend_linux as backend
+
+    try:
+        return backend.active_window() is win
+    except Exception:
+        return False
+
+
+def _linux_operate(win: Any, action: str, args: dict[str, Any]) -> str:
+    from ultron.server import desktop_backend_linux as backend
+
+    title = win.get_name() or "the window"
+    not_active = f"{title} is no longer the active window, so I won't act on it. Bring it to front and try again."
+    # We have no way to bring a window to front on Linux yet, so the only safe
+    # option when it is not (still) the active one is to refuse -- acting on a
+    # background window risks clicking, dragging or typing into whatever is
+    # actually on top of it now.
+    if not _linux_active(win):
+        return not_active
+    client = _linux_input()
+    if client is None:
+        return "Cannot connect to the Linux desktop input service."
+    if action == "keys":
+        combo = args["keys"]
+        parts = _combo_parts(combo)
+        problem = _combo_refusal(parts)
+        if problem:
+            return problem
+        controls = backend.verified_controls(win)
+        if any(_is_secret(c) for c in controls):
+            return "A password field is on screen, so I won't send keys. Please do that yourself."
+        # Re-verify focus right before sending, not only once at the gate in
+        # _linux_run: the scan above, and connecting to the input service, both
+        # take real time a user could have switched focus in, including onto a
+        # terminal the gate never saw.
+        focused_now = [c for c in controls if c.obj.get_state_set().contains(backend.Atspi.StateType.FOCUSED)]
+        # None means the gate already confirmed despite ambiguous focus (never a
+        # clear single target to drift away from); a real target must still be
+        # exactly that same one control.
+        target_obj = args.get("focused_obj")
+        drifted = target_obj is not None and not (len(focused_now) == 1 and focused_now[0].obj is target_obj)
+        if any(c.role == "terminal" for c in focused_now) or drifted:
+            return _CHANGED
+        if not _linux_active(win):
+            return not_active
+        held = []
+        try:
+            for key in parts[:-1]:
+                if HALT():
+                    return "Stopped."
+                if not client.key_down(_EVDEV[key]):
+                    return "Sending keys failed."
+                held.append(_EVDEV[key])
+            if HALT():
+                return "Stopped."
+            if not client.press_key(_EVDEV[parts[-1]]):
+                return "Sending keys failed."
+        finally:
+            for code in reversed(held):
+                client.key_up(code)
+        return f"Pressed {combo} in {title}."
+    if action == "point":
+        # _linux_spot's OCR takes real time; the window could have lost focus
+        # since the check above, right before we actually move and click.
+        spot = _linux_spot(win, args["target"], args.get("nth"))
+        if not isinstance(spot, tuple) or ("seen" in args and spot[2] != args["seen"]):
+            return _CHANGED if "seen" in args else spot
+        if not _linux_active(win):
+            return not_active
+        if HALT():
+            return "Stopped."
+        if not client.move_to(*spot[:2]) or not _linux_click(client, args):
+            return "Click failed."
+        return f"Clicked “{args['target']}” in {title}."
+    if action == "drag":
+        read = _linux_read(win)
+        ends = [_linux_spot(win, args[side], args.get(f"{side}_nth"), read) for side in ("source", "target")]
+        if any(not isinstance(e, tuple) for e in ends):
+            return _CHANGED
+        if [e[2] for e in ends] != args["seen"]:
+            return _CHANGED
+        if not _linux_active(win):
+            return not_active
+        if HALT():
+            return "Stopped."
+        if not client.move_to(*ends[0][:2]) or not client.button_down(272):
+            return "Drag failed."
+        try:
+            # Still releases the button below even if HALT fires here: letting
+            # go of a button already pressed down is cleanup, not a new action.
+            moved = False if HALT() else client.move_to(*ends[1][:2])
+        finally:
+            released = client.button_up(272)
+        if not moved or not released:
+            return "Drag failed."
+        return f"Dragged “{args['source']}” onto “{args['target']}” in {title}."
+    if action == "scroll":
+        if args.get("over"):
+            spot = _linux_spot(win, args["over"], args.get("nth"))
+            if not isinstance(spot, tuple):
+                return spot
+            if not _linux_active(win):
+                return not_active
+            if HALT():
+                return "Stopped."
+            if not client.move_to(*spot[:2]):
+                return "Moving the pointer failed."
+        if HALT():
+            return "Stopped."
+        # Tunable approximation; wheel direction has not been live-verified.
+        amount = 10.0 * args["steps"]
+        dx, dy = {"up": (0, -amount), "down": (0, amount), "left": (-amount, 0), "right": (amount, 0)}[args["direction"]]
+        if not client.scroll(dx, dy):
+            return "Scrolling failed."
+        return f"Scrolled {args['direction']} in {title}."
+    return f"Unknown desktop action {action}"
+
+
+def _linux_visible(ctrl: Any) -> bool:
+    """SHOWING+VISIBLE: a control can exist in the tree (another tab, scrolled out
+    of view, a hidden panel) without being something the user can currently see
+    or reach -- desktop_elements must not list it, and clicking/typing must not
+    act on it sight unseen."""
+    from ultron.server import desktop_backend_linux as backend
+
+    try:
+        states = ctrl.obj.get_state_set()
+        return states.contains(backend.Atspi.StateType.SHOWING) and states.contains(backend.Atspi.StateType.VISIBLE)
+    except Exception:
+        return False
+
+
+def _linux_run(name: str, args: dict[str, Any]) -> Any:
+    global _LINUX_SHOWN
+    from ultron.server import desktop_backend_linux as backend
+
+    try:
+        app = str(args.get("app", "") or "").strip()
+        # A caller-given app name is trustworthy; AT-SPI's ACTIVE state is not (a
+        # freshly-opened window and an unrelated already-open app can both claim it).
+        win = backend.resolve_window(app) if app else backend.active_window()
+        if win is None:
+            return (
+                f"Cannot find a unique window for {app}."
+                if app
+                else "Cannot determine a unique active window; name the app."
+            )
+        title = win.get_name() or ""
+        if name in {"desktop_point", "desktop_scroll", "desktop_drag", "desktop_keys"}:
+            action = name.removeprefix("desktop_")
+            payload = dict(args)
+            if action == "keys":
+                combo = str(args.get("keys", "")).strip().lower().replace(" ", "")
+                parts = _combo_parts(combo)
+                problem = _combo_refusal(parts)
+                if problem:
+                    return problem
+                payload = {"keys": combo}
+                controls = backend.verified_controls(win)
+                if any(_is_secret(c) for c in controls):
+                    return "A password field is on screen, so I won't send keys. Please do that yourself."
+                focused_all = [c for c in controls if c.obj.get_state_set().contains(backend.Atspi.StateType.FOCUSED)]
+                if len(focused_all) == 1 and focused_all[0].role == "terminal":
+                    return "I won't send keys to a terminal: any of them could be part of a command."
+                # Recorded regardless of name, so _linux_operate can tell a single
+                # clear focus target drifting to a different one at execution time,
+                # even an unnamed one -- unlike `focused` below this doesn't also
+                # stand for "can't be ruled out safe".
+                payload["focused_obj"] = focused_all[0].obj if len(focused_all) == 1 else None
+                # Exactly one control reporting FOCUSED, with a name to check, or this
+                # can't be ruled out safe -- zero or several at once is an AT-SPI state
+                # that can't be trusted to mean "nothing to worry about" (same spirit as
+                # the ACTIVE check above not trusting a window's own self-report).
+                focused = focused_all[0] if len(focused_all) == 1 and focused_all[0].name else None
+                # The final key is what matters, not the exact combo string with its
+                # modifiers -- shift+enter and ctrl+enter still end in "enter" same as
+                # plain enter, and all three can submit a focused field or activate a
+                # focused button (AT-SPI/GTK) the same way a click would.
+                activates = bool(parts) and parts[-1] in ("enter", "return", "space")
+                outbound = next((c.name for c in controls if c.role not in backend._EDITABLE_ROLES and _OUTBOUND.search(c.name)), "")
+                submit = focused is None or (
+                    activates
+                    and (_RISKY.search(focused.name) or _OUTBOUND.search(focused.name)
+                         or (not _SEARCH_BOX.search(focused.name) and bool(outbound)))
+                )
+                if _risky_combo(combo) or submit:
+                    pending = _linux_pending_action(win, action, payload)
+                    return {"confirm": f"I'm about to press {combo} in {title}. That may close, delete or submit something. Say yes to press it, or cancel.", "action": action, "args": pending}
+            elif action == "point":
+                target = str(args.get("target", "")).strip()[:200]
+                if not target:
+                    return "Say what to click."
+                spot = _linux_spot(win, target, args.get("nth"))
+                if not isinstance(spot, tuple):
+                    return spot
+                # Always recorded, not only for the risky/confirm branch: _linux_operate
+                # re-reads the target right before clicking (real time passes doing so),
+                # and must refuse a changed line even when this first read was judged
+                # safe -- a second, independent OCR read finding something risky there
+                # now must not go unchecked just because nothing needed confirming yet.
+                payload.update(target=target, seen=spot[2])
+                if _RISKY.search(target) or _RISKY.search(spot[2]):
+                    pending = _linux_pending_action(win, action, payload)
+                    return {"confirm": f"I'm about to click “{target}” in {title}{_reads(spot[2])}. That may delete, send, buy, install or change something. Say yes to click it, or cancel.", "action": action, "args": pending}
+            elif action == "scroll":
+                direction = str(args.get("direction", "")).lower()
+                if direction not in ("up", "down", "left", "right"):
+                    return "Say which way: up, down, left or right."
+                try:
+                    steps = max(1, min(int(args.get("steps") or 3), 20))
+                except (TypeError, ValueError):
+                    steps = 3
+                payload.update(direction=direction, steps=steps, over=str(args.get("over", "") or "").strip()[:200])
+            else:
+                source = str(args.get("source", "")).strip()[:200]
+                target = str(args.get("target", "")).strip()[:200]
+                if not source or not target:
+                    return "Say what to drag and where to drop it."
+                read = _linux_read(win)
+                ends = [_linux_spot(win, value, args.get(f"{side}_nth"), read) for side, value in (("source", source), ("target", target))]
+                for end in ends:
+                    if not isinstance(end, tuple):
+                        return end
+                payload.update(source=source, target=target, seen=[e[2] for e in ends])
+                if any(_RISKY.search(t) or _DROP_RISKY.search(t) for t in (source, target, *payload["seen"])):
+                    pending = _linux_pending_action(win, action, payload)
+                    return {"confirm": f"I'm about to drag “{source}”{_reads(ends[0][2])} onto “{target}”{_reads(ends[1][2])} in {title}. That may delete, send or move something. Say yes to drag it, or cancel.", "action": action, "args": pending}
+            return _linux_operate(win, action, payload)
+        controls = backend.verified_controls(win) if name == "desktop_type" else backend.list_controls(win)
+        if name == "desktop_elements":
+            # Listing only what's actually on screen now (not another tab, not
+            # scrolled out of view) keeps the numbered list matching what the
+            # user can see -- the password scan below still walks all of controls.
+            shown = [c for c in controls if c.name and _linux_visible(c)][:120]
+            _LINUX_SHOWN = (win, shown)
+            return {"page": {"window": title, "elements": [
+                f"#{i} {c.role.title()} {c.name[:60]}" for i, c in enumerate(shown, 1)
+            ]}}
+        field = str(args.get("field", "") or "").strip()
+        if name == "desktop_type" and re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
+            return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
+        if args.get("id") is not None:
+            n = args["id"]
+            if not _LINUX_SHOWN or _LINUX_SHOWN[0] != win or not isinstance(n, int) or not 1 <= n <= len(_LINUX_SHOWN[1]):
+                return f"There is no item #{n}. Call desktop_elements to see the numbered list."
+            old = _LINUX_SHOWN[1][n - 1]
+            ctrl = next((c for c in controls if c == old), None)
+            if ctrl is None or not _linux_visible(ctrl):
+                return "The control changed. Call desktop_elements again."
+        else:
+            target = field if name == "desktop_type" else str(args.get("name", "") or "").strip()[:100]
+            # A field's accessible name commonly duplicates its own label's text (seen
+            # live: zenity's entry and its label are both named "Scrivi qui:") -- for
+            # typing, only editable roles are real candidates, or the label's match
+            # makes every field with a visible label unreachable.
+            candidates = [
+                c for c in controls
+                if _linux_visible(c) and (c.role in backend._EDITABLE_ROLES if name == "desktop_type" else True)
+            ]
+            matches = [c for c in candidates if target and c.name.casefold() == target.casefold()]
+            if name == "desktop_type" and not target:
+                matches = [c for c in candidates if c.obj.get_state_set().contains(backend.Atspi.StateType.FOCUSED)]
+            if len(matches) != 1:
+                return "Cannot identify a unique control; call desktop_elements and choose its number."
+            ctrl = matches[0]
+        if name == "desktop_click":
+            if ctrl not in backend.clickable_controls(win):
+                return "That control is not clickable."
+            token = uuid.uuid4().hex
+            _LINUX_PENDING[token] = (win, ctrl.obj, ctrl.name, ctrl.role, bool(args.get("double")), bool(args.get("right")))
+            payload = {"token": token}
+            if _RISKY.search(ctrl.name):
+                return {"confirm": f"I'm about to click “{ctrl.name}” in {title}. That may delete, send, buy, install or change something. Say yes to click it, or cancel.", "action": "click", "args": payload}
+            return _linux_execute("click", payload)
+        if name == "desktop_type":
+            text = str(args.get("text", ""))[:2000]
+            if "\n" in text or "\r" in text:
+                return "Multiline text is not supported on Linux: a line break might submit it."
+            if not ctrl.name or ctrl.role not in backend._EDITABLE_ROLES:
+                return "Cannot verify a named editable field; I won't type."
+            if _SECRET_RE.search(ctrl.name):
+                return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
+            # role alone is not reliable: zenity's --add-password field (GTK, masked)
+            # reports role "text" like any other entry, seen live -- only its name
+            # gave it away. A label carrying that name (e.g. "Password:" next to an
+            # unnamed entry) is an equally strong signal, so check every control's
+            # name, not just editable ones. An unnamed editable field is refused
+            # outright: with no name to check, it cannot be cleared as safe.
+            if any(_is_secret(c) for c in controls):
+                return "A password field is on screen, so I won't type. Please type it yourself."
+            focused = [c for c in controls if c.obj.get_state_set().contains(backend.Atspi.StateType.FOCUSED)]
+            if any(_is_secret(c) for c in focused):
+                return "The focused field is a password field, so I won't type into it."
+            if HALT():
+                return "Stopped."
+            if not ctrl.obj.set_text_contents(text):
+                return "Setting the field's text failed."
+            return f"Set the field's text in {ctrl.name} (replaced, not inserted)."
+        return f"Unknown desktop tool {name}"
+    except Exception:
+        return "Cannot safely inspect or operate the active Linux window."
+
+
+def _linux_execute(action: str, args: dict[str, Any]) -> str:
+    if action in {"point", "scroll", "drag", "keys"}:
+        saved = _LINUX_ACTIONS.pop(args.get("token", ""), None)
+        if saved is None or saved[1] != action:
+            return "The approved action is no longer available."
+        try:
+            return _linux_operate(saved[0], action, saved[2])
+        except Exception:
+            return "Cannot safely operate the Linux window."
+    if action != "click":
+        return f"Unknown desktop action {action}"
+    from ultron.server import desktop_backend_linux as backend
+
+    saved = _LINUX_PENDING.pop(args.get("token", ""), None)
+    if saved is None:
+        return "The approved control is no longer available."
+    win, obj, name, role, double, right = saved
+    try:
+        # Re-walking win's own tree (not a fresh "is this active" check, unreliable per
+        # resolve_window()'s docstring) both confirms win is still alive and that this
+        # exact control is still there: a dead win raises, caught below.
+        if not any(
+            c.obj == obj and c.name == name and c.role == role
+            for c in backend.clickable_controls(win)
+        ):
+            return "The window or control changed; please review it again."
+        states = obj.get_state_set()
+        if not (states.contains(backend.Atspi.StateType.SHOWING) and states.contains(backend.Atspi.StateType.VISIBLE)
+                and states.contains(backend.Atspi.StateType.SENSITIVE)):
+            return "That control is no longer visible or enabled; please review it again."
+        if double or right:
+            client = _linux_input()
+            if client is None:
+                return "Cannot connect to the Linux desktop input service."
+            # Connecting above can take real time on a first handshake; extents and
+            # activity are both read fresh now, as close to the actual click as the
+            # real positioning math below allows, not reused from the checks above.
+            win_rect = win.get_extents(backend.Atspi.CoordType.SCREEN)
+            if win_rect.width <= 0 or win_rect.height <= 0 or (win_rect.x == 0 and win_rect.y == 0):
+                return "Cannot determine the window's screen position."
+            rect = obj.get_extents(backend.Atspi.CoordType.SCREEN)
+            if rect.width <= 0 or rect.height <= 0 or (rect.x == 0 and rect.y == 0):
+                return "Cannot determine the control's screen position."
+            cx, cy = rect.x + rect.width // 2, rect.y + rect.height // 2
+            in_window = win_rect.x <= cx <= win_rect.x + win_rect.width and win_rect.y <= cy <= win_rect.y + win_rect.height
+            if not in_window:
+                return "The control's position doesn't match its window; please review it again."
+            if not _linux_active(win):
+                return "The window is no longer active; please review it again."
+            if HALT():
+                return "Stopped."
+            if not client.move_to(cx, cy) or not _linux_click(client, {"double": double, "right": right}):
+                return f"Click on {name!r} failed."
+        elif HALT():
+            return "Stopped."
+        elif obj.get_n_actions() <= 0 or not obj.do_action(0):
+            return f"Click on {name!r} failed."
+        return f"Clicked {name!r}."
+    except Exception:
+        return "Cannot safely verify or click the approved control."
+
+
 def run(name: str, args: dict[str, Any], said: str) -> Any:
+    if sys.platform == "linux":
+        return _linux_run(name, args)
     import uiautomation as auto
 
     with auto.UIAutomationInitializerInThread():
@@ -1334,6 +1879,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
+    if sys.platform == "linux":
+        return _linux_execute(action, args)
     import uiautomation as auto
 
     with auto.UIAutomationInitializerInThread():

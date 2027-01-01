@@ -527,7 +527,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
         _last_f12 = time.monotonic()
         from ultron.server.ultron_brain import desktop_control_enabled
 
-        if desktop_control_enabled():
+        # HWND enumeration and raw key events are win32-only (_ultron_edge_hwnd,
+        # desktop_control.focus/press); desktop_control_enabled() alone is no
+        # longer a Windows signal since Linux's AT-SPI backend also turns it on.
+        if sys.platform == "win32" and desktop_control_enabled():
             # Real F12: bring the Ultron Edge to the front and press F12 at the OS
             # level (instant, keeps the page and its state).
             from ultron.server import desktop_control
@@ -538,9 +541,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
                 desktop_control.press("f12")
                 _confirm_f12_prompt()
                 return "Pressed F12: developer tools toggled in the Ultron browser."
-        # Desktop control off (ULTRON_DISABLE_DESKTOP_CONTROL), or Windows refused
-        # focus: relaunch with DevTools on through Playwright, open tabs restored.
-        # No OS-level input on this path (issue #30).
+        # Desktop control off (ULTRON_DISABLE_DESKTOP_CONTROL), not Windows, or
+        # Windows refused focus: relaunch with DevTools on through Playwright,
+        # open tabs restored. No OS-level input on this path (issue #30).
 
         def dev(w: _Worker) -> str:
             open_urls: list[str] = []

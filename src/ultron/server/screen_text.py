@@ -1,11 +1,14 @@
-"""Find words on a screenshot with Windows' own OCR (nothing leaves the PC)."""
+"""Find words on a screenshot using local OCR (nothing leaves the PC)."""
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -31,9 +34,16 @@ def ocr(img: Any, scale: int = 2) -> list[list[list]] | None:
         path = os.path.join(tmp, "screen.png")
         img.resize((img.width * scale, img.height * scale)).save(path)
         try:
+            command = (
+                ["tesseract", path, "stdout", "--psm", "11", "tsv"]
+                if sys.platform.startswith("linux")
+                else [
+                    "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(_SCRIPT), path,
+                ]
+            )
             r = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
-                + [str(_SCRIPT), path],
+                command,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -44,6 +54,32 @@ def ocr(img: Any, scale: int = 2) -> list[list[list]] | None:
             return None
     if r.returncode:
         return None
+    if sys.platform.startswith("linux"):
+        try:
+            reader = csv.DictReader(
+                io.StringIO(r.stdout or ""), delimiter="\t", quoting=csv.QUOTE_NONE
+            )
+            required = {
+                "level", "page_num", "block_num", "par_num", "line_num",
+                "left", "top", "width", "height", "text",
+            }
+            if not reader.fieldnames or not required.issubset(reader.fieldnames):
+                return None
+            grouped = {}
+            for row in reader:
+                if row["level"] != "5" or not row["text"].strip():
+                    continue
+                key = tuple(
+                    row[k] for k in ("page_num", "block_num", "par_num", "line_num")
+                )
+                word = [
+                    row["text"],
+                    *(int(row[k]) / scale for k in ("left", "top", "width", "height")),
+                ]
+                grouped.setdefault(key, []).append(word)
+            return list(grouped.values())
+        except (ValueError, KeyError, TypeError, csv.Error):
+            return None
     lines = []
     for raw in (r.stdout or "").splitlines():
         if not raw.startswith("["):

@@ -134,6 +134,14 @@ def test_nothing_is_typed_when_the_window_cannot_be_read(screen):
     assert "won't" in d.run("desktop_type", {"text": "x"}, "")
 
 
+def test_unavailable_ocr_blocks_picture_fallback(screen, monkeypatch):
+    screen.lines = None
+    monkeypatch.setattr(
+        d, "_locate", lambda *args: pytest.fail("picture fallback must not run")
+    )
+    assert "won't send a picture" in d._spot(screen.win, "button")
+
+
 def test_no_picture_is_sent_when_a_password_is_asked_for(screen, monkeypatch):
     monkeypatch.setattr(d, "_locate", lambda *a: pytest.fail("sent a picture"))
     screen.lines = [_line("Password")]

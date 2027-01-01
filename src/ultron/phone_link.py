@@ -23,6 +23,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -76,7 +77,7 @@ def unpair() -> None:
 
 def tailscale(*args: str, timeout: float = 5) -> str:
     """What Tailscale's command line prints. OSError when it isn't installed."""
-    exe = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
+    exe = shutil.which("tailscale") or (r"C:\Program Files\Tailscale\tailscale.exe" if sys.platform == "win32" else "tailscale")
     try:
         out = subprocess.run(
             [exe, *args],

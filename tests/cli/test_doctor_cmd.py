@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -751,4 +752,5 @@ def test_a_bind_address_is_saved_and_the_environment_left(monkeypatch):
     applied = doctor_cmd._apply_fixes(checks)
     assert keys["OLLAMA_HOST"] == "http://localhost:11434"
     assert written == {}, "the Windows user environment must keep its own value"
-    assert any("Windows variable is unchanged" in c.message for c in applied)
+    variable = "Windows variable" if sys.platform == "win32" else "environment variable"
+    assert any(f"{variable} is unchanged" in c.message for c in applied)

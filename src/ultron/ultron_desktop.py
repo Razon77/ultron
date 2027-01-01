@@ -117,7 +117,8 @@ def load_env() -> None:
         "UV_NO_SYNC": "1",
     }.items():
         os.environ.setdefault(k, v)
-    os.environ["PATH"] += os.pathsep + r"C:\Program Files\eSpeak NG"
+    if sys.platform == "win32":
+        os.environ["PATH"] += os.pathsep + r"C:\Program Files\eSpeak NG"
     try:
         for line in KEYS.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
@@ -753,9 +754,15 @@ class Ears:
 
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
-        wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+        english = _stt_language() == "en"
+        wake = WhisperModel(
+            "tiny.en" if english else "tiny",
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=2,
+        )
         stt = WhisperModel(
-            os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
+            os.environ.get("ULTRON_DESKTOP_STT", "base.en" if english else "base"),
             device="cpu",
             compute_type="int8",
         )
@@ -765,7 +772,7 @@ class Ears:
     def burst_text(wake, audio: np.ndarray) -> str:
         segs, _ = wake.transcribe(
             audio,
-            language="en",
+            language=_stt_language(),
             beam_size=1,
             hotwords="Ultron",
             without_timestamps=True,
@@ -1655,12 +1662,30 @@ class UltronApp:
         )
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
-        (widget or Widget(self)).run()
+        widget = widget or Widget(self)
+        if pystray.Icon.__module__ in ("pystray._appindicator", "pystray._gtk"):
+            _pump_glib(widget.root)
+        widget.run()
         if self.done:
             # Daemon threads still hold native PortAudio/ctranslate2/COM state; Py_FinalizeEx
             # crashes with 0xc0000374 on Windows, causing watchdog() to restart after Quit.
             logging.shutdown()
             os._exit(0)
+
+
+def _pump_glib(root) -> None:
+    """The AppIndicator/GTK tray only shows while a GLib loop turns; Tk runs none."""
+    from gi.repository import GLib
+
+    context = GLib.MainContext.default()
+
+    def pump() -> None:
+        for _ in range(100):  # bounded: never starve Tk
+            if not context.iteration(False):
+                break
+        root.after(50, pump)
+
+    pump()
 
 
 def watchdog() -> None:

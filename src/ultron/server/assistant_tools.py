@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -482,6 +483,15 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 
 def _monitors() -> list[tuple[int, int, int, int]]:
     """Each monitor's box on the desktop: the main one first, then left to right."""
+    if sys.platform.startswith("linux"):
+        try:
+            from screeninfo import get_monitors
+            monitors = get_monitors()
+            return [(m.x, m.y, m.x + m.width, m.y + m.height) for m in
+                    sorted(monitors, key=lambda m: (not m.is_primary, m.x, m.y))]
+        except Exception:
+            return []
+
     from ctypes import wintypes
 
     boxes: list[tuple[int, int, int, int]] = []
@@ -516,11 +526,26 @@ def read_screen(question: str, monitor: int = 0) -> str:
 
     if monitor:
         boxes = _monitors()
+        if not boxes and sys.platform.startswith("linux"):
+            return "Monitor detection is unavailable on Linux; only the default monitor screenshot works for now."
         if not 1 <= monitor <= len(boxes):
             return f"There is no monitor {monitor}; {len(boxes)} connected."
-        img = ImageGrab.grab(bbox=boxes[monitor - 1], all_screens=True)
-    else:
-        img = ImageGrab.grab()
+    try:
+        if monitor:
+            img = ImageGrab.grab(bbox=boxes[monitor - 1], all_screens=True)
+        else:
+            img = ImageGrab.grab()
+    except OSError:
+        if not sys.platform.startswith("linux"):
+            raise
+        # The portal captures the desktop, not a specified monitor.
+        if monitor:
+            return "Screenshot capture for a specific monitor is unavailable on Linux."
+        from ultron.server.portal_screenshot_linux import capture
+        img = capture()
+        if img is None:
+            return "Screenshot capture is unavailable on Linux."
+
     # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
     img.thumbnail((896, 896))
     buf = io.BytesIO()
@@ -855,6 +880,35 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "media_control":
         action = str(args.get("action", "")).lower().replace(" ", "_").replace("-", "_")
+        if sys.platform.startswith("linux"):
+            if action in ("play_pause", "next", "previous", "stop"):
+                if not shutil.which("playerctl"):
+                    return "Media control requires playerctl, which is not installed."
+                command = ["playerctl", action.replace("_", "-")]
+            elif action in ("set_volume", "volume_up", "volume_down", "mute"):
+                wpctl = shutil.which("wpctl")
+                pactl = shutil.which("pactl") if not wpctl else None
+                if not wpctl and not pactl:
+                    return "Volume control requires wpctl or pactl, neither of which is installed."
+                if action == "mute":
+                    command = (["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"] if wpctl
+                               else ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+                else:
+                    level = max(0, min(int(args.get("level") or 0), 100)) if action == "set_volume" else 10
+                    value = f"{level}%" if action == "set_volume" else (f"{level}%+" if action == "volume_up" else f"{level}%-")
+                    if pactl and action != "set_volume":
+                        value = ("+" if action == "volume_up" else "-") + f"{level}%"
+                    command = (["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", value] if wpctl
+                               else ["pactl", "set-sink-volume", "@DEFAULT_SINK@", value])
+            else:
+                return f"Unknown media action {action}."
+            try:
+                result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+                if result.returncode:
+                    return f"Media control failed: {result.stderr.strip() or 'command failed'}."
+            except (OSError, subprocess.SubprocessError) as exc:
+                return f"Media control failed: {exc}."
+            return f"Done: {action.replace('_', ' ')}."
         if action == "set_volume":
             level = max(0, min(int(args.get("level") or 0), 100))
             _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
@@ -870,6 +924,23 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "set_brightness":
         level = max(0, min(int(args.get("level") or 0), 100))
+        if sys.platform.startswith("linux"):
+            if shutil.which("brightnessctl"):
+                try:
+                    result = subprocess.run(["brightnessctl", "set", f"{level}%"], capture_output=True, text=True, timeout=15)
+                    if result.returncode == 0:
+                        return f"Brightness set to {level}%."
+                    return f"Brightness control failed: {result.stderr.strip() or 'brightnessctl failed'}."
+                except (OSError, subprocess.SubprocessError) as exc:
+                    return f"Brightness control failed: {exc}."
+            try:
+                for device in Path("/sys/class/backlight").iterdir():
+                    maximum = int((device / "max_brightness").read_text().strip())
+                    (device / "brightness").write_text(str(round(maximum * level / 100)))
+                    return f"Brightness set to {level}%."
+                return "Brightness control unavailable: brightnessctl is not installed and no backlight was found."
+            except (OSError, ValueError) as exc:
+                return f"Brightness control unavailable: brightnessctl is not installed and backlight access failed ({exc})."
         r = subprocess.run(
             [
                 "powershell",
@@ -951,6 +1022,42 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("the clipboard", text or "(the clipboard has no text)")
 
     if name == "lock_pc":
+        if sys.platform.startswith("linux"):
+            try:
+                result = subprocess.run(["loginctl", "lock-session"], capture_output=True, text=True, timeout=15)
+                session = os.environ.get("XDG_SESSION_ID")
+                if result.returncode == 0 and session:
+                    for attempt in range(11):
+                        status = subprocess.run(["loginctl", "show-session", session, "-p", "LockedHint", "--value"],
+                                                capture_output=True, text=True, timeout=2)
+                        if status.returncode == 0 and status.stdout.strip() == "yes":
+                            return "PC locked."
+                        if status.returncode != 0:
+                            break
+                        if attempt < 10:
+                            time.sleep(0.2)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            dbus = ["dbus-send", "--session", "--print-reply", "--reply-timeout=5000",
+                    "--dest=org.freedesktop.ScreenSaver", "--type=method_call", "/org/freedesktop/ScreenSaver"]
+            try:
+                result = subprocess.run(dbus + ["org.freedesktop.ScreenSaver.Lock"],
+                                        capture_output=True, text=True, timeout=6)
+                if result.returncode == 0:
+                    try:
+                        status = subprocess.run(dbus + ["org.freedesktop.ScreenSaver.GetActive"],
+                                                capture_output=True, text=True, timeout=6)
+                        if status.returncode == 0:
+                            if re.search(r"\bboolean\s+true\b", status.stdout):
+                                return "PC locked."
+                            if re.search(r"\bboolean\s+false\b", status.stdout):
+                                return "Could not lock the PC: loginctl and the ScreenSaver D-Bus fallback failed or are unavailable."
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+                    return "Asked the screen to lock; could not confirm it actually locked."
+            except (OSError, subprocess.SubprocessError):
+                pass
+            return "Could not lock the PC: loginctl and the ScreenSaver D-Bus fallback failed or are unavailable."
         ctypes.windll.user32.LockWorkStation()
         return "PC locked."
 

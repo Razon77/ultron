@@ -17,7 +17,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -32,10 +35,15 @@ PLANNER = os.environ.get("ULTRON_DEV_PLANNER", "nvidia/moonshotai/kimi-k3.1-pro"
 CODER = os.environ.get("ULTRON_DEV_CODER", "nvidia/minimaxai/minimax-m3.1-flash")
 OMNIROUTE = os.environ.get("ULTRON_DEV_GATEWAY", "http://127.0.0.1:20128")
 # The real binary, not the npm .cmd shim: a request passed through cmd.exe could inject.
-CLAUDE = os.environ.get("ULTRON_DEV_CLAUDE") or str(
-    Path(os.environ.get("APPDATA", ""))
-    / "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+CLAUDE = os.environ.get("ULTRON_DEV_CLAUDE") or (
+    str(
+        Path(os.environ.get("APPDATA", ""))
+        / "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+    )
+    if sys.platform == "win32"
+    else shutil.which("claude") or "claude"
 )
+PY_EXE = REPO / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 # The agent may never change its own rules, the checks, CI, licences or lockfiles.
 PROTECTED = re.compile(
     r"^(AGENTS\.md|scripts/regress\.py|\.github/|src/ultron/server/self_dev\.py"
@@ -140,9 +148,15 @@ def _git(*args: str, cwd: Path = REPO) -> str:
 def _kill(proc: subprocess.Popen) -> None:
     """End the agent and everything it started (a test run it left behind, say)."""
     if proc.poll() is None:
-        subprocess.run(
-            ["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True
-        )
+        if sys.platform == "win32":
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True
+            )
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass  # The process exited while cancellation was being requested.
 
 
 def _claude(
@@ -189,6 +203,7 @@ def _claude(
         stderr=subprocess.DEVNULL,  # gateway/model warnings must not be read aloud
         text=True,
         encoding="utf-8",
+        start_new_session=sys.platform != "win32",
     )
     _job["proc"] = proc
     try:
@@ -212,7 +227,7 @@ def _checks(wt: Path) -> tuple[bool, list[str]]:
     if bad:
         return False, notes + [f"Refused: it touched protected files {bad}."]
     py = [f for f in changed if f.endswith(".py") and (wt / f).exists()]
-    py_exe = str(REPO / ".venv" / "Scripts" / "python.exe")
+    py_exe = str(PY_EXE)
     if py:
         for cmd in (["check"], ["format", "--check"]):
             r = subprocess.run(
@@ -277,7 +292,7 @@ def _review(wt: Path) -> str:
 
 def _build() -> None:
     wt = _job["dir"]
-    py_exe = (REPO / ".venv" / "Scripts" / "python.exe").as_posix()
+    py_exe = PY_EXE.as_posix()
     task = f"Implement this change: {_job['request']}\n\nAgreed plan:\n{_job['plan']}"
     for round_ in range(2):  # code, review, one round of fixes, review again
         _job["state"] = "coding"
@@ -432,7 +447,7 @@ def selftest() -> str:
         lines: list[str] = []
         try:
             proc = subprocess.Popen(
-                [str(REPO / ".venv" / "Scripts" / "python.exe"), "-u"]
+                [str(PY_EXE), "-u"]
                 + ["scripts/regress.py", "--quick"],
                 cwd=REPO,
                 stdin=subprocess.DEVNULL,

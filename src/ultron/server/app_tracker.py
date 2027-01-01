@@ -145,7 +145,7 @@ def start() -> None:
 
 
 def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
-    """Minutes per app for 'today', 'yesterday' or an ISO date (YYYY-MM-DD)."""
+    """Minutes per app for a day; tracking_supported is false on unsupported platforms."""
     d = {"today": date.today(), "yesterday": date.today() - timedelta(days=1)}.get(
         str(day).lower().strip()
     )
@@ -164,12 +164,15 @@ def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
             "SELECT COALESCE(SUM(seconds), 0) FROM usage WHERE day = ?",
             (d.isoformat(),),
         ).fetchone()[0]
-    return {
+    result = {
         "day": d.isoformat(),
         "total_minutes": round(total / 60),
         "apps": [{"app": a, "minutes": round(s / 60, 1)} for a, s in rows],
         "current_app": _current or None,
     }
+    if sys.platform != "win32":
+        result["tracking_supported"] = False
+    return result
 
 
 if __name__ == "__main__":  # self-check: one sample, then today's totals

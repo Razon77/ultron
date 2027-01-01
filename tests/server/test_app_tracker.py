@@ -41,3 +41,11 @@ def test_the_total_is_for_the_asked_day_only(used):
 def test_a_day_without_usage_totals_zero(used):
     got = app_tracker.usage("2026-01-02")
     assert got["total_minutes"] == 0 and got["apps"] == []
+
+
+@pytest.mark.parametrize("platform, unsupported", [("linux", True), ("win32", False)])
+def test_tracking_support_is_distinguishable(used, monkeypatch, platform, unsupported):
+    monkeypatch.setattr(app_tracker.sys, "platform", platform)
+    result = app_tracker.usage("2026-01-02")
+    assert (result.get("tracking_supported") is False) == unsupported
+    assert result["total_minutes"] == 0

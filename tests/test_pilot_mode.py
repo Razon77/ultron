@@ -119,6 +119,7 @@ def _setup(monkeypatch, rounds, results=None):
     fake_dc = types.SimpleNamespace(GLIDE=False)
     fake_desktop_control(monkeypatch, fake_dc)
     monkeypatch.setattr(p, "_Stop", _NoStop)
+    monkeypatch.setattr(p, "_LinuxStop", _NoStop)
     monkeypatch.setattr(p, "_stream", lambda msgs: iter([next(replies)]))
 
     def run_tool(conv, name, args, said=""):
@@ -264,6 +265,7 @@ def test_click_limit_resets_when_the_screen_changes(monkeypatch):
     fake_dc = types.SimpleNamespace(GLIDE=False)
     fake_desktop_control(monkeypatch, fake_dc)
     monkeypatch.setattr(p, "_Stop", _NoStop)
+    monkeypatch.setattr(p, "_LinuxStop", _NoStop)
     monkeypatch.setattr(p, "_stream", lambda msgs: iter([next(replies)]))
 
     def run_tool(conv, name, args, said=""):
@@ -468,6 +470,7 @@ def test_moving_the_mouse_between_actions_stops(monkeypatch):
             return True
 
     monkeypatch.setattr(p, "_Stop", Nudged)
+    monkeypatch.setattr(p, "_LinuxStop", Nudged)
     said = list(p.run("t", "type abc", run_tool))
     assert said == ["You moved the mouse, so I stopped."]
     assert [c for c in calls if c[0] == "desktop_type"] == [
@@ -483,6 +486,7 @@ def test_after_open_it_reads_the_opened_app_not_the_front_window(monkeypatch):
 
 
 def test_one_run_at_a_time_and_idle_switch_off(monkeypatch):
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")  # the "Esc twice" wording
     _setup(monkeypatch, [])
     assert p._RUN.acquire(blocking=False)
     try:
@@ -623,3 +627,51 @@ def test_says_why_the_brain_failed(monkeypatch):
     assert said == [
         "Pilot mode hit a problem talking to my brain. Try again in a moment."
     ]
+
+
+def test_stop_switch_unavailable_releases_run_lock(monkeypatch):
+    """If the emergency stop can't be constructed, Pilot must refuse to start,
+    not run without one -- and must not leave _RUN held so a later try can
+    still start normally."""
+    class Unavailable:
+        def __init__(self):
+            raise RuntimeError("the double-Escape stop switch could not be registered")
+
+    monkeypatch.setattr(p, "_Stop", Unavailable)
+    monkeypatch.setattr(p, "_LinuxStop", Unavailable)
+    said = list(p.run("t", "open Calculator", lambda *a, **k: ""))
+    assert said == ["I can't start driving: the emergency stop switch isn't available right now."]
+    assert p._RUN.acquire(blocking=False)
+    p._RUN.release()
+
+
+def test_pilot_available_probes_the_real_stop_channel_on_linux(monkeypatch):
+    """AT-SPI being importable isn't enough: pilot_available() must probe the
+    stop switch for real before saying Pilot is safe to turn on."""
+    from ultron.server import ultron_brain
+
+    import ultron.server
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    backend = types.ModuleType("ultron.server.desktop_backend_linux")
+    stop_linux = types.ModuleType("ultron.server.pilot_stop_linux")
+    # "from ultron.server import X" checks the package's own X attribute before
+    # sys.modules -- a prior real import elsewhere in the suite already set
+    # that attribute, so sys.modules alone doesn't make "from ... import" see
+    # this fake (test_pilot_mode_linux_stop.py's fixture needs the same fix).
+    monkeypatch.setattr(ultron.server, "desktop_backend_linux", backend, raising=False)
+    monkeypatch.setattr(ultron.server, "pilot_stop_linux", stop_linux, raising=False)
+    monkeypatch.setitem(sys.modules, backend.__name__, backend)
+    monkeypatch.setitem(sys.modules, stop_linux.__name__, stop_linux)
+
+    backend.cursor_position = lambda: None
+    stop_linux.capabilities = lambda: {"stop_key": True}
+    assert ultron_brain.pilot_available() is False  # cursor unreadable
+
+    backend.cursor_position = lambda: (1, 2)
+    stop_linux.capabilities = lambda: {"stop_key": False}
+    assert ultron_brain.pilot_available() is False  # listener didn't register
+
+    stop_linux.capabilities = lambda: {"stop_key": True}
+    assert ultron_brain.pilot_available() is True

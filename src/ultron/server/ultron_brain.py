@@ -171,7 +171,8 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
         CLOUD_MODEL,
         "ultron-free",
     ):  # OmniRoute's combo name means nothing to a provider
-        model = default
+        # "custom" has no default of its own: use the model the user named.
+        model = default or BRAIN_MODEL
     elif name == "nvidia" and model.startswith("nvidia/") and model.count("/") >= 2:
         model = model.removeprefix("nvidia/")
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
@@ -733,10 +734,35 @@ def _env_disabled(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def desktop_control_enabled() -> bool:  # Windows only (UI Automation)
-    return sys.platform == "win32" and not _env_disabled(
-        "ULTRON_DISABLE_DESKTOP_CONTROL"
-    )
+def desktop_control_enabled() -> bool:
+    if _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL"):
+        return False
+    if sys.platform == "win32":
+        return True
+    if sys.platform == "linux":
+        try:
+            from ultron.server import desktop_backend_linux  # noqa: F401
+        except Exception:  # AT-SPI is optional
+            return False
+        return True
+    return False
+
+
+def pilot_available() -> bool:
+    if sys.platform == "win32":
+        return desktop_control_enabled()
+    if sys.platform != "linux" or not desktop_control_enabled():
+        return False
+    # AT-SPI being importable doesn't mean the emergency stop actually works on
+    # this session: probe it for real (a registration is cheap and this is only
+    # called when someone tries to turn Pilot on, not on a hot path), rather
+    # than letting a fully autonomous desktop-driving loop start with no way
+    # for the user to stop it.
+    from ultron.server import desktop_backend_linux, pilot_stop_linux
+
+    if desktop_backend_linux.cursor_position() is None:
+        return False
+    return bool(pilot_stop_linux.capabilities()["stop_key"])
 
 
 def _bugbounty_enabled() -> bool:
@@ -1740,8 +1766,8 @@ def _forget_voice() -> str:
 
 
 def _pilot(on: bool) -> str:
-    if on and not desktop_control_enabled():
-        return "Pilot mode needs desktop control, which is off or not on Windows here."
+    if on and not pilot_available():
+        return "Pilot mode is unavailable: desktop control may be off, or this platform isn't supported."
     from ultron.server import pilot_mode
 
     return pilot_mode.set_on(on)
