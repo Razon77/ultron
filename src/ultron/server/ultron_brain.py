@@ -761,12 +761,14 @@ def _modules() -> tuple[Any, ...]:
         assistant_tools,
         browser_control,
         pc_control,
+        pc_state,
         self_dev,
         sentinel_mode,
     )
 
     modules: list[Any] = [
         pc_control,
+        pc_state,
         browser_control,
         assistant_tools,
         sentinel_mode,
@@ -775,7 +777,7 @@ def _modules() -> tuple[Any, ...]:
     if desktop_control_enabled():
         from ultron.server import desktop_control
 
-        modules.insert(2, desktop_control)
+        modules.insert(3, desktop_control)
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
