@@ -38,6 +38,19 @@ def is_hindi(text: str) -> bool:
     return hits >= 2 and hits >= 0.25 * len(words)
 
 
+GERMAN_VOICE = os.environ.get("ULTRON_GERMAN_VOICE", languages.get("de")["tts_voice"])
+_GERMAN_WORDS = set(languages.get("de")["latin_words"])
+
+
+def is_german(text: str) -> bool:
+    """Mostly German words (including umlauts/eszett) so German isn't read by an English voice."""
+    words = re.findall(r"[a-z????]+", text.lower())
+    if not words:
+        return False
+    hits = sum(w in _GERMAN_WORDS for w in words)
+    return (hits >= 2 and hits >= 0.25 * len(words)) or (hits == 1 and len(words) <= 2)
+
+
 def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
     """Metallic resonance + a second, slightly late voice + a faint digital buzz."""
     from scipy.signal import butter, lfilter
@@ -89,22 +102,36 @@ def warm() -> None:
     threading.Thread(target=load, name="ultron-voice-warm", daemon=True).start()
 
 
-def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
+def _pick_voice(text: str, voice: str | None = None, lang: str | None = None) -> str:
+    if is_hindi(text) or (lang and lang.lower().startswith("hi")):
+        return HINDI_VOICE
+    if is_german(text) or (lang and lang.lower().startswith("de")):
+        return GERMAN_VOICE
+    return voice or VOICE
+
+
+def synth(
+    text: str, voice: str | None = None, lang: str | None = None
+) -> tuple[np.ndarray, int]:
     """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet
     (Edge TTS), about a second: short lines it says often ("Done.") are kept."""
     if len(text) <= 60:
-        return _short(text, voice)
-    return _synth(text, voice)
+        return _short(text, voice, lang)
+    return _synth(text, voice, lang)
 
 
 @functools.lru_cache(maxsize=64)
-def _short(text: str, voice: str | None) -> tuple[np.ndarray, int]:
-    audio, sr = _synth(text, voice)
+def _short(
+    text: str, voice: str | None, lang: str | None = None
+) -> tuple[np.ndarray, int]:
+    audio, sr = _synth(text, voice, lang)
     audio.flags.writeable = False  # shared by every later caller
     return audio, sr
 
 
-def _synth(text: str, voice: str | None) -> tuple[np.ndarray, int]:
+def _synth(
+    text: str, voice: str | None, lang: str | None = None
+) -> tuple[np.ndarray, int]:
     import edge_tts
     import soundfile as sf
 
@@ -112,7 +139,7 @@ def _synth(text: str, voice: str | None) -> tuple[np.ndarray, int]:
         buf = b""
         async for chunk in edge_tts.Communicate(
             text,
-            HINDI_VOICE if is_hindi(text) else voice or VOICE,
+            _pick_voice(text, voice, lang),
             rate=RATE,
             pitch=PITCH,
         ).stream():

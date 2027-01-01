@@ -2,6 +2,10 @@
 const HINGLISH =
   /\b(kya|kyu|kyun|kyon|hai|hain|nahi|nahin|mujhe|mera|meri|mere|tum|tumhara|aap|aapka|kaise|kaisa|kaun|kahan|kab|karo|karna|kar|raha|rahi|rahe|batao|bata|chahiye|accha|acha|theek|thik|haan|abhi|yaar|bhai|kitna|kitne|aur|mein|hoon|gaya|dikhao|chalao|kholo|bolo|suno|aaj|kal|mausam)\b/gi;
 
+/** Common German words not shared with English, used to detect spoken/typed German. */
+const GERMAN =
+  /\b(ich|und|nicht|das|ist|du|sie|wir|ihr|mein|meine|meinen|dein|deine|bitte|danke|hallo|guten|wie|was|wer|wo|wann|warum|kannst|kann|möchte|habe|hast|haben|wird|werden|auch|noch|schon|jetzt|heute|morgen|gestern|sehr|hier|dort|mit|für|auf|aus|bei|nach|über|unter|aber|oder|weil|wenn|dass|ein|eine|einen|einem|einer|der|die|den|dem|des|zum|zur|vom|wetter|zeit|uhr|öffne|zeige|sag|erklär)\b/gi;
+
 /** Is this sentence Hindi? One Hindi name in an English sentence doesn't make it Hindi. */
 export function isHindi(text: string): boolean {
   const words = text.match(/[\p{L}\p{M}]+/gu) ?? [];
@@ -9,8 +13,17 @@ export function isHindi(text: string): boolean {
   return deva > 0 && deva >= words.length / 3;
 }
 
+/** Is this sentence German? */
+export function isGerman(text: string): boolean {
+  const words = text.match(/[\p{L}\p{M}]+/gu) ?? [];
+  if (!words.length) return false;
+  const hits = text.match(GERMAN)?.length ?? 0;
+  return (hits >= 2 && hits >= words.length / 4) || (hits === 1 && words.length <= 3);
+}
+
 /** The rule for which language to answer in. brief: for Gemma on the phone, which reads its rules slowly. */
 export function replyLanguage(lang: string, brief = false): string {
+  if (lang === 'de-DE') return 'Always reply in German, whatever language the request is in. Say titles like "sir" in German too.';
   if (lang === 'pt-BR') return 'Always reply in Brazilian Portuguese, whatever language the request is in. Address the user as "senhor".';
   if (lang === 'es-ES') return 'Always reply in Spanish, whatever language the request is in. Say titles like "sir" in Spanish too.';
   if (lang === 'it-IT') return 'Always reply in Italian, whatever language the request is in. Say titles like "sir" in Italian too.';
@@ -30,7 +43,9 @@ export function replyIn(said: string, lang: string): string {
   if (!words.length) return '';
   const hinglish = said.match(HINGLISH)?.length ?? 0;
   if (isHindi(said) || (hinglish >= 2 && hinglish >= words.length / 4) || (hinglish === 1 && words.length <= 3))
-    return ' The user just spoke Hindi: answer this in simple Hindi, in Devanagari script.';
+    return ' The user just spoke Hindi: answer this in simple Hindi, in Devanagari script.'; 
+  if (isGerman(said))
+    return ' The user just spoke German: answer this in natural German.';
   if (words.some((w) => /[^\p{Script=Latin}\p{M}\u0900-\u097f]/u.test(w))) return ' Answer in the language of the user’s last message.';
   return ' The user just spoke English: answer this in English only, whatever language was used earlier.';
 }

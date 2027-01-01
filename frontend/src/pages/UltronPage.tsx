@@ -8,7 +8,7 @@ import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isAccentHex, isGreyish, readableAccent } from '../lib/accent';
 import { awake, giveUp, playOut } from '../lib/awake';
-import { isHindi, replyIn, replyLanguage } from '../lib/language';
+import { isGerman, isHindi, replyIn, replyLanguage } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
@@ -85,7 +85,7 @@ const isMaleVoice = (id: string) => id[1] === 'm';
 export type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES' | 'it-IT';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'de-DE' | 'pt-BR' | 'es-ES' | 'it-IT';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -280,11 +280,11 @@ async function* streamTokens(url: string, body: object, signal: AbortSignal, hea
 }
 
 /** Ultron's voice from the local server (deep neural voice + metallic effect). */
-async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
+async function ultronSpeech(text: string, lang?: string, signal?: AbortSignal): Promise<Blob> {
   const r = await fetch(hub() + '/v1/ultron/speak', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ text: text.slice(0, 1500) }),
+    body: JSON.stringify({ text: text.slice(0, 1500), ...(lang ? { lang } : {}) }),
     signal,
   });
   if (!r.ok) throw new Error(`voice ${r.status}`);
@@ -1042,15 +1042,17 @@ export function UltronPage() {
       new Promise<void>((resolve) => {
         if (runId !== runIdRef.current) return resolve();
         const s = settingsRef.current;
-        // Hindi needs a Hindi voice: an English one mangles it
+        // Non-English replies need a matching voice: an English one mangles them
         const hindi = isHindi(text);
+        const german = !hindi && (isGerman(text) || s.lang === 'de-DE');
+        const targetLang = hindi ? 'hi-IN' : german ? 'de-DE' : s.lang;
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onNativePhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
+        if (onNativePhone()) return void speakNative(text, targetLang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
         if (!HAS_BROWSER_VOICE) return resolve(); // the reply is still on screen
         const u = new SpeechSynthesisUtterance(text);
-        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
+        const v = hindi || german ? speechSynthesis.getVoices().find((x) => x.lang === targetLang) : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
-        if (hindi) u.lang = 'hi-IN';
+        if (hindi || german) u.lang = targetLang;
         u.rate = s.rate;
         u.onend = u.onerror = () => resolve();
         if (onWebPhone()) {
@@ -1209,7 +1211,7 @@ export function UltronPage() {
           engine === 'kokoro'
             ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
             : engine === 'ultron'
-              ? ultronSpeech(clean, abort.signal).catch(() => null)
+              ? ultronSpeech(clean, s.lang, abort.signal).catch(() => null)
               : null;
         playing = playing.then(async () => {
           if (runId !== runIdRef.current) return;
@@ -1459,7 +1461,7 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return;
         if (s.engine !== 'browser') {
           const blob = await (s.engine === 'ultron'
-            ? ultronSpeech(part)
+            ? ultronSpeech(part, s.lang)
             : synthesizeSpeech(part, { voiceId: s.kokoroVoice, speed: s.rate })).catch(() => null);
           if (blob) await playKokoro(blob, runId);
           else await playBrowser(part, runId);
@@ -2644,6 +2646,7 @@ export function UltronPage() {
                   <option value="en-GB">English (UK)</option>
                   <option value="en-US">English (US)</option>
                   <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
+                  <option value="de-DE">Deutsch (German)</option>
                   <option value="pt-BR">Português (Brasil)</option>
                 </select>
               </Tip>
