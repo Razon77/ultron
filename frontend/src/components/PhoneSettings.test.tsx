@@ -11,7 +11,6 @@ type Props = Parameters<typeof PhoneSettings>[0];
 const settings: Props['settings'] = {
   accent: 'ultron', ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma', rate: 1, model: 'ultron-free',
   replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', orb: 'neural',
-  accentHex: '', glow: true, wash: true, brackets: true, grid: true,
 };
 const quiet: Props['updates'] = { mine: '1.0.6', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
 const color = (label: string) => ({ label, c: '#f00' });
@@ -50,7 +49,7 @@ it('keeps every setting reachable', () => {
     ['pc', ['Standalone', 'Linked to my PC']],
     ['pc', ['Your PC answers with'], linked],
     ['voice', ['Language you speak', 'Male', 'Female', 'Speaking speed', 'Say “Ultron” to start']],
-    ['voice', ['Voice engine'], linked],
+    ['voice', ['Voice engine', 'Emma'], linked],
     ['talk', ['Replies', 'Ultron calls you', 'Who made it']],
     ['talk', ['ADHD mode'], linked],
     ['look', ['Neural orb', 'Web orb', 'Humanoid', 'aria-label="Violet"']],
@@ -73,9 +72,4 @@ it('tells what is new after an update', () => {
   const card = renderToStaticMarkup(<WhatsNew notes={NOTES[0]} onClose={vi.fn()} />);
   expect(card).toContain(`What’s new in ${NOTES[0].version}`);
   for (const [name] of NOTES[0].items) expect(card).toContain(name);
-});
-
-it('offers the Kokoro voices only for the engine that uses them (#556)', () => {
-  expect(html('voice', { linked: true })).not.toContain('Emma');
-  expect(html('voice', { linked: true, settings: { ...settings, engine: 'kokoro' } })).toContain('Emma');
 });
