@@ -35,6 +35,15 @@ it('lists and forgets', async () => {
   expect(await runTask({ do: 'list' }, [{ name: 'send my report', steps: [] }], signal)).toBe('You taught me: send my report.');
 });
 
+it('does not start a task stopped while the phone was loading it', async () => {
+  const stop = new AbortController();
+  stop.abort();
+  native.calls.length = 0;
+  for (const action of ['learn', 'replay', 'unlearn'] as const)
+    await runTask({ do: action, name: 'open music' }, [], stop.signal);
+  expect(native.calls).toEqual([]);
+});
+
 it('hands the task to the phone, and STOP too', async () => {
   native.calls.length = 0;
   const stop = new AbortController();

@@ -34,6 +34,8 @@ export function parseTask(said: string, known: string[]): Task | null {
 
 /** Does it; resolves to what Ultron says. */
 export async function runTask(task: Task, known: Lesson[], signal: AbortSignal): Promise<string> {
+  // STOP can arrive while the HUD awaits the lesson list or Pilot readiness.
+  if (signal.aborted) return 'You stopped me.';
   if (task.do === 'list')
     return known.length ? `You taught me: ${known.map((l) => l.name).join(', ')}.` : 'Nothing yet. Say “Let me teach you to…” and do it once, I’ll watch.';
   if (task.do === 'unlearn') {
