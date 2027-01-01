@@ -84,3 +84,7 @@ it('never runs two drafts at once', async () => {
   expect(await second).toBe('second');
   await vi.waitFor(() => expect(drafts.busy()).toBe(false));
 });
+
+it('sttLanguage extracts de for German settings', () => {
+  expect(sttLanguage('de-DE', false)).toBe('de');
+});

@@ -21,7 +21,7 @@ describe('replyIn', () => {
 });
 
 describe('replyLanguage (the language chosen in Settings)', () => {
-  it.each([['es-ES', 'Spanish'], ['it-IT', 'Italian'], ['pt-BR', 'Brazilian Portuguese'], ['hi-IN', 'Hindi']])('%s, with Gemma too', (lang, name) => {
+  it.each([['de-DE', 'German'], ['es-ES', 'Spanish'], ['it-IT', 'Italian'], ['pt-BR', 'Brazilian Portuguese'], ['hi-IN', 'Hindi']])('%s, with Gemma too', (lang, name) => {
     expect(replyLanguage(lang)).toContain(name);
     expect(replyLanguage(lang, true)).toBe(replyLanguage(lang)); // Gemma answered Portuguese in English
     expect(replyIn('¿Qué tiempo hace hoy?', lang)).toBe(''); // nothing pulls it back to English
@@ -29,5 +29,11 @@ describe('replyLanguage (the language chosen in Settings)', () => {
   it('English stays English', () => {
     expect(replyLanguage('en-IN')).toContain('Reply in English.');
     expect(replyLanguage('en-IN', true)).toContain('Reply in English,');
+  });
+});
+
+describe('German detection', () => {
+  it('detects German sentences and requests a German reply', () => {
+    expect(replyIn('Wie ist das Wetter heute?', 'en-IN')).toContain('German');
   });
 });
