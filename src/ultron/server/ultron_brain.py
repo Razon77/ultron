@@ -695,6 +695,8 @@ _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
+    "When the user gives a phrase things to do ('when I say X, ...'), says 'save that as X', or wants "
+    "something done later or repeatedly, call routine action=save; don't do the steps now. "
 )
 _GUARD_BUGBOUNTY = (
     "For authorized bug-bounty work you have bugbounty_scope (start/show a session for a program the user is "
@@ -761,6 +763,7 @@ def _modules() -> tuple[Any, ...]:
         assistant_tools,
         browser_control,
         pc_control,
+        routines,
         self_dev,
         sentinel_mode,
     )
@@ -769,6 +772,7 @@ def _modules() -> tuple[Any, ...]:
         pc_control,
         browser_control,
         assistant_tools,
+        routines,
         sentinel_mode,
         self_dev,
     ]
@@ -1407,7 +1411,9 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             )
         mod = next((m for m in _modules() if name in m.NAMES), None)
         if mod is not None:
-            result = mod.run(name, args, said)
+            # a routine's steps may ask something: it has to know where
+            extra = {"conv": conv} if name == "routine" else {}
+            result = mod.run(name, args, said, **extra)
             if isinstance(result, dict) and "page" in result:
                 return untrusted.format("a web page", json.dumps(result["page"]))
             if isinstance(result, dict) and "final" in result:
@@ -2315,9 +2321,11 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         (m.get("content") or "" for m in reversed(messages) if m.get("role") == "user"),
         "",
     )
-    from ultron.server import assistant_tools
+    from ultron.server import assistant_tools, routines
 
-    if assistant_tools.is_own_echo(last):  # the mic caught Ultron (either app)
+    # The mic caught Ultron (either app). A routine's step was never heard by a mic, and
+    # Ultron may well have read it out just before.
+    if not conv.startswith(routines.STEP) and assistant_tools.is_own_echo(last):
         logger.info("Ignored Ultron's own voice: %s", last[:80])
         return
     if conv == "desktop" and hud_listening():  # two mics, one answer
@@ -2330,9 +2338,13 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         done = _approved(conv, draft, last)
         if done is not None:
             yield done
+            if more := routines.carry_on(conv, draft, last):
+                yield more
             return
 
-    quick = _instant(conv, last)
+    quick = routines.answer(conv, last)
+    if quick is None:
+        quick = _instant(conv, last)
     if quick is not None:
         yield quick
         return
