@@ -1,7 +1,7 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Orbit, Pencil, PersonStanding, Play, Plus, Settings2, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, Camera, Crosshair, GraduationCap, Languages, MessageSquareText, Mic, Orbit, Pencil, PersonStanding, Play, Plus, Settings2, Square, Trash2, X } from 'lucide-react';
 import { MAIN, type Chats } from '../lib/chats';
 import { onNativePhone } from '../lib/phone';
 import { allowPilot } from '../lib/pilot';
@@ -114,6 +114,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   onSheet: (s: Sheet | null) => void;
   onLook: () => void;
   onVision: () => void;
+  onInterpret: () => void;
   onSettings: () => void;
   onCore: () => void;
   onDraft: (s: string) => void;
@@ -198,6 +199,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
       {!talked && !p.vision && (
         <div className="ph-ideas">
           <button onClick={p.onVision}><Camera size={16} aria-hidden /> Ask about what you see</button>
+          {native && <button onClick={p.onInterpret}><Languages size={16} aria-hidden /> Interpreter for two</button>}
           {native && <button onClick={p.onPilot}><Crosshair size={16} aria-hidden /> Pilot: I use your phone for you</button>}
           {native && <button onClick={() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())}><GraduationCap size={16} aria-hidden /> Teach me a task</button>}
           {IDEAS.map((i) => <button key={i} onClick={() => p.onAsk(i)}>{i}</button>)}

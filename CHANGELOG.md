@@ -37,6 +37,10 @@ to the old one.
 **Morning brief on the phone.** Say "morning brief" for the day, the weather and three
 headlines, without an AI key or a PC. It can also be a step in a routine.
 
+**An interpreter between two people (Android).** Say "Tamil interpreter" and put the phone
+between you. Each person speaks, and the other one reads and hears it in their own language,
+in turns, in 30 languages. It uses the AI you chose; Gemma on the phone does 17 of them.
+
 **Your notifications, read aloud (Android).** Say "read my notifications" or "any messages
 from Ravi?", and answer with "reply to Ravi that I'm on my way". Ultron asks before it sends.
 No AI sees them; login codes, bank and password apps are left out.

@@ -70,6 +70,17 @@ Netflix". Later, "movie time" does all three. No AI key, internet or new permiss
 - One step can open an app or a page, and it runs last: Android lets no app in the background open a second one.
 - Routines stay on the phone. Linked to your PC, they still run on the phone.
 
+## Interpreter
+
+"Interpreter", "Tamil interpreter" or "translate between English and French" splits the screen in two, one half facing
+each person (`frontend/src/lib/interpret.ts`, `components/PhoneInterpreter.tsx`). Tap your half and talk. The other person
+reads and hears it in their language, and then the phone listens to them.
+
+- The phone's own speech service listens and speaks. Without a voice for a language, the text is there to read.
+- Your AI translates, the same ones in the same order as in the chat. With Gemma the words stay on the phone; it is only asked for the languages it does well (`GEMMA_KNOWS`).
+- What is said is only translated. It never reaches the commands, Pilot or the PC's tools.
+- The talk is not saved. The microphone goes off after two silences, and when you leave the app.
+
 ## Notifications
 
 *"Read my notifications"*, *"Any messages from Ravi?"* and *"Reply to Ravi that I'm on my way"* work without an AI
