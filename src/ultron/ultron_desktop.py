@@ -782,8 +782,8 @@ class Ears:
         voice_id.ensure_model()  # first start: fetch it now, for the voice setup
         while True:
             self.restart.clear()
-            dev = pick_mic(self.app.s["mic"])
             try:
+                dev = pick_mic(self.app.s["mic"])
                 with sd.InputStream(
                     samplerate=SR,
                     channels=1,
